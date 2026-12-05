@@ -205,6 +205,11 @@ const val BUSY_EXPLAINING = "explaining"
 
 /** The ETF pass. Its own state, because it is a different ten requests on its own clock. */
 const val BUSY_ETFS = "etfs"
+/** Ask Claude about the ETF list: refreshing everything the prompt carries first (2026-12-05). */
+const val BUSY_ETF_ASK = "etf-ask"
+/** Which ETF list the tab shows while a Claude review exists (2026-12-05). */
+const val ETF_VIEW_CLAUDE = "claude"
+const val ETF_VIEW_APP = "app"
 
 /** Backoff keys for the two Research builds. See `PortfolioViewModel.researchRetry`. */
 private const val RETRY_STOCKS = "research"
@@ -2771,6 +2776,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val _etfProgress = MutableStateFlow("")
     val etfProgress: StateFlow<String> = _etfProgress.asStateFlow()
+
+    /** Claude's last ETF review (2026-12-05) - see [com.tj.portfolio.data.EtfReview]. */
+    private val _etfReview = MutableStateFlow<com.tj.portfolio.data.EtfReview?>(null)
+    val etfReview: StateFlow<com.tj.portfolio.data.EtfReview?> = _etfReview.asStateFlow()
+
+    /** [ETF_VIEW_CLAUDE] or [ETF_VIEW_APP]: which list the ETF tab shows while a review exists. */
+    private val _etfView = MutableStateFlow(ETF_VIEW_CLAUDE)
+    val etfView: StateFlow<String> = _etfView.asStateFlow()
 
     /**
      * How many rows of each section are on screen. TJ's rule: ten, and nothing more until he
@@ -7557,7 +7570,17 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun loadCachedResearch() {
         viewModelScope.launch(Dispatchers.IO) {
-            try { loadCachedResearchNow() } finally { researchCacheReady.complete(Unit) }
+            try {
+                // Claude's ETF review first (2026-12-05), so "the research cache is ready" also
+                // means the review is. Never over one an import already put there.
+                val review = runCatching {
+                    com.tj.portfolio.data.EtfReview.fromJson(db.get(Keys.ETF_REVIEW))
+                }.getOrNull()
+                if (review != null && _etfReview.value == null) _etfReview.value = review
+                val view = runCatching { db.get(Keys.ETF_VIEW, ETF_VIEW_CLAUDE) }.getOrDefault(ETF_VIEW_CLAUDE)
+                _etfView.value = if (view == ETF_VIEW_APP) ETF_VIEW_APP else ETF_VIEW_CLAUDE
+                loadCachedResearchNow()
+            } finally { researchCacheReady.complete(Unit) }
         }
     }
 
@@ -8122,51 +8145,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             _researchError.value = null
             if (force) _ui.value = _ui.value.copy(manualRefresh = true, refreshSource = PULL_RESEARCH)
             try {
-                val built = withContext(Dispatchers.IO) {
-                    runCatching {
-                        com.tj.portfolio.net.Research.buildEtfs(
-                            extras = etfExtras(),
-                            holdingsOf = { syms -> fundHoldingsFor(syms) },
-                            progress = { _etfProgress.value = it }
-                        )
-                    }.getOrElse {
-                        if (it is kotlinx.coroutines.CancellationException) throw it
-                        com.tj.portfolio.data.ResearchSet(
-                            error = "Couldn't build the ETF list: ${it.message}"
-                        )
-                    }
-                }
-                if (built.etfs.isEmpty()) {
-                    researchRetry.failure(RETRY_ETFS)
-                    _researchError.value = built.error
-                        ?: "No fund data came back this time. Try again in a few minutes."
-                    // The warnings still land, so the footnote can say WHICH screen was quiet.
-                    if (built.etfWarnings.isNotEmpty()) {
-                        cacheResearch(_research.value.copy(etfWarnings = built.etfWarnings))
-                    }
-                } else {
-                    researchRetry.success(RETRY_ETFS)
-                    resetResearchPaging(listOf(com.tj.portfolio.data.ResearchSet.SECTION_ETF))
-                    val cur = _research.value
-                    cacheResearch(
-                        cur.copy(
-                            // Claude's paragraph about VOO does not go stale in six hours, and
-                            // re-earning it costs another API call or another file round trip.
-                            etfs = carryEtfExplanations(cur.etfs, built.etfs),
-                            etfGenerated = built.etfGenerated,
-                            etfWarnings = built.etfWarnings,
-                            etfOthers = built.etfOthers
-                        )
-                    )
-                    // ---- AND THE FUNDS CLAUDE ADDED GET TODAY'S PRICE (full-tests audit
-                    // 2026-09-22, S-L5). The screener re-prices every fund it finds; the ones
-                    // only Claude found are carried across by `carryEtfExplanations` with the
-                    // price and day change filled in on the day they were imported - so a
-                    // three-week-old "+2.1% today" sat on the card as if it were live. One
-                    // batched quote per six-hour rebuild, only for those rows.
-                    val added = _research.value.etfs.filter { it.etf == null }.map { it.symbol }
-                    if (added.isNotEmpty()) fillResearchPrices(added.take(MAX_PRICE_FILL))
-                }
+                rebuildEtfsNow()
             } finally {
                 _researchBusy.value = ""
                 _etfProgress.value = ""
@@ -8180,6 +8159,60 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 syncManualIndicator()
             }
         }
+    }
+
+    /**
+     * ONE ETF BUILD, AND WHAT IS DONE WITH ITS RESULT - shared by [loadEtfs] and the Ask Claude
+     * refresh ([askClaudeEtfs]), which must not each grow their own copy of the rules below.
+     * The caller owns the busy flag. True when a non-empty list landed.
+     */
+    private suspend fun rebuildEtfsNow(): Boolean {
+        val built = withContext(Dispatchers.IO) {
+            runCatching {
+                com.tj.portfolio.net.Research.buildEtfs(
+                    extras = etfExtras(),
+                    holdingsOf = { syms -> fundHoldingsFor(syms) },
+                    progress = { _etfProgress.value = it }
+                )
+            }.getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                com.tj.portfolio.data.ResearchSet(
+                    error = "Couldn't build the ETF list: ${it.message}"
+                )
+            }
+        }
+        if (built.etfs.isEmpty()) {
+            researchRetry.failure(RETRY_ETFS)
+            _researchError.value = built.error
+                ?: "No fund data came back this time. Try again in a few minutes."
+            // The warnings still land, so the footnote can say WHICH screen was quiet.
+            if (built.etfWarnings.isNotEmpty()) {
+                cacheResearch(_research.value.copy(etfWarnings = built.etfWarnings))
+            }
+            return false
+        }
+        researchRetry.success(RETRY_ETFS)
+        resetResearchPaging(listOf(com.tj.portfolio.data.ResearchSet.SECTION_ETF))
+        val cur = _research.value
+        cacheResearch(
+            cur.copy(
+                // Claude's paragraph about VOO does not go stale in six hours, and
+                // re-earning it costs another API call or another file round trip.
+                etfs = carryEtfExplanations(cur.etfs, built.etfs),
+                etfGenerated = built.etfGenerated,
+                etfWarnings = built.etfWarnings,
+                etfOthers = built.etfOthers
+            )
+        )
+        // ---- AND THE FUNDS CLAUDE ADDED GET TODAY'S PRICE (full-tests audit
+        // 2026-09-22, S-L5). The screener re-prices every fund it finds; the ones
+        // only Claude found are carried across by `carryEtfExplanations` with the
+        // price and day change filled in on the day they were imported - so a
+        // three-week-old "+2.1% today" sat on the card as if it were live. One
+        // batched quote per six-hour rebuild, only for those rows.
+        val added = _research.value.etfs.filter { it.etf == null }.map { it.symbol }
+        if (added.isNotEmpty()) fillResearchPrices(added.take(MAX_PRICE_FILL))
+        return true
     }
 
     /**
