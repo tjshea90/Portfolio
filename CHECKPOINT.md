@@ -1,13 +1,13 @@
-# CHECKPOINT 1783 — read me first, then TASKS.md
+# CHECKPOINT 1784 — read me first, then TASKS.md
 
-**Written:** 2026-12-05T18:52:47Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
-**Branch:** `claude/etf-research-claude-integration-um85ft` · **builds on:** `7b0d794f` (this checkpoint is the commit after it)
+**Written:** 2026-12-05T18:55:17Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
+**Branch:** `claude/etf-research-claude-integration-um85ft` · **builds on:** `fe2e85ac` (this checkpoint is the commit after it)
 
 ## Just done
-X5 tests written + green: EtfEngine1205Test (spark parse, hold record vs measured T-bills, yield cap, drawdowns, 7-pillar deep score incl. T-bill-can't-top, holdings, codec), EtfReviewBridge1205Test (zero-context prompt content, bundle/look-through, refresh note fix, parser validation/renumber/dedupe/leveraged/avoid/sources, template echo, routing, API prompt), EtfReviewUi1205Test (pick card, header toggle/age warning, insights, avoid card, helpers); EtfTest+ResearchTest updated for ETFs leaving the stock prompt; fixed refreshNote 'about 0 hours'; sourceUrl extraction
+Full suite green (1695 tests, 0 failed) after fetching the SDK-34 Robolectric jar from Google's Maven mirror; added tools/robolectric-jars.sh (sha512-verified mirror fetch, called by prewarm.sh) + BRIEF trap #6
 
 ## Do this next
-Add Google-mirror fallback for Robolectric android-all jars to tools/prewarm.sh; run full suite; light test pass (diff read + grep callers); tick X1-X5 in TASKS.md; X6 ship v9.0
+Light test pass: read full diff since 1b3c0646^/session start for logic bugs, grep callers of changed APIs (buildEtfs signature, ResearchCard params, ResearchBridge bundle, carryEtfExplanations filter); then tick X1-X5 in TASKS.md; X6 ship v9.0
 
 *(resuming? CLAUDE.md's "FIRST ACTION OF EVERY SESSION" comes before "Starting a session" — do that one first, or autosave stays off all session.)*
 
@@ -16,6 +16,7 @@ Add Google-mirror fallback for Robolectric android-all jars to tools/prewarm.sh;
 
 ## Last ten checkpoints
 ```
+  222ec27a ckpt 1783: X5 tests written + green: EtfEngine1205Test (spark parse, hold record vs mea
   6fb8e123 ckpt 1782: Generic ResearchBridge prompt no longer carries ETFs (ETF tab has its own Et
   7be992a0 ckpt 1781: ETF tab UI compiled: EtfReviewUi.kt (EtfAskPanel w/ progress, EtfReviewHeade
   d9c6fde4 ckpt 1780: X1-X4 backend compiled clean: EtfHistory/EtfCore/EtfQuotes data layer, EtfSc
@@ -25,8 +26,7 @@ Add Google-mirror fallback for Robolectric android-all jars to tools/prewarm.sh;
   36235bd4 ckpt 1776: Recorded Tj's 2026-12-05 request (Research ETF tab audit + best-ETF ranking 
   4e2701c1 ckpt 1775: v8.9 shipped: GitHub run #53 green, Release published, recorded in BUILDLOG.
   110d3f5f ckpt 1774: gated v8.9 (code 108) and pushed it: checkinit, the full unit suite and the 
-  80b28c49 ckpt 1773: Full suite green (1650 tests); TASKS R1-R3 ticked; versionCode 108 / v8.9
 ```
 
-(8 automatic checkpoint(s) since the last deliberate one — the
+(1 automatic checkpoint(s) since the last deliberate one — the
 session was still mid-step. `git diff` against it shows what changed.)
