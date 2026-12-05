@@ -7,6 +7,7 @@ import com.tj.portfolio.data.FundHoldings
 import com.tj.portfolio.data.ResearchRow
 import com.tj.portfolio.data.ResearchSet
 import com.tj.portfolio.util.Fmt
+import com.tj.portfolio.util.text
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -213,7 +214,7 @@ object EtfReviewBridge {
         val method = if (set.etfs.any { it.etf?.pillars?.withHistory == true }) "five-year price history + screens"
         else "screens only (price history did not load)"
         root.put("appRanking", JSONObject().apply {
-            if (set.etfGenerated > 0) put("builtAt", Fmt.day(set.etfGenerated) + " " + Fmt.time(set.etfGenerated))
+            if (set.etfGenerated > 0) put("builtAt", Fmt.day(set.etfGenerated) + " " + Fmt.clock(set.etfGenerated))
             put("method", method)
             put("funds", JSONArray().also { a ->
                 set.etfs.forEachIndexed { i, r -> a.put(fundJson(r, i + 1, weights[r.symbol])) }
@@ -517,7 +518,7 @@ review of yours is in the data (`previousClaudeReview`), say in `summary` what c
 
 ## LIVE DATA FROM THE APP
 
-Written ${Fmt.day(generatedAt)} at ${Fmt.time(generatedAt)}. Prices in USD.
+Written ${Fmt.day(generatedAt)} at ${Fmt.clock(generatedAt)}. Prices in USD.
 
 ```json
 $bundle
@@ -644,7 +645,7 @@ ${schemaSection()}
             }
         }
 
-        val asOf = res.optString("asOf", "").trim().let { if (it == "null") "" else it }
+        val asOf = res.text("asOf").trim()
         val writtenAt = ClaudeBridge.answeredAt(asOf, now) ?: now
         return Parsed(
             review = EtfReview(
@@ -652,13 +653,13 @@ ${schemaSection()}
                 writtenAt = writtenAt,
                 importedAt = now,
                 via = via,
-                summary = scrub(res.optString("summary", "")),
-                marketView = scrub(res.optString("marketView", "")),
-                portfolioFit = scrub(res.optString("portfolioFit", "")),
+                summary = scrub(res.text("summary")),
+                marketView = scrub(res.text("marketView")),
+                portfolioFit = scrub(res.text("portfolioFit")),
                 picks = picks,
                 avoid = avoid,
                 sources = sources,
-                notes = scrub(res.optString("notes", "")),
+                notes = scrub(res.text("notes")),
                 dropped = dropped
             )
         )
