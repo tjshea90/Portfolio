@@ -630,7 +630,7 @@ fun ResearchScreen(
                                 busy.isNotEmpty() -> "Scanning..."
                                 section == Section.ETFS ->
                                     "No fund list yet. Pull down, or tap the refresh button: the " +
-                                        "app screens about 850 funds, then reads five years of " +
+                                        "app screens about a thousand funds, then reads five years of " +
                                         "prices and the holdings of the best of them. It updates " +
                                         "itself every six hours after that."
                                 set.isEmpty ->
@@ -754,7 +754,7 @@ fun ResearchScreen(
                         Text(
                             when (section) {
                                 Section.ETFS ->
-                                    "About 850 funds screened on this phone from free feeds, and " +
+                                    "About a thousand funds screened on this phone from free feeds, and " +
                                         "the best of them read in depth - five years of weekly " +
                                         "prices and what they hold. Scored here, not " +
                                         "recommendations. Ask Claude at the top for a researched " +
