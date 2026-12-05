@@ -50,3 +50,4 @@ ones, so `ship.sh` can always compute the next versionCode correctly.
 | v8.7 | code 106 | 2026-10-31T21:26Z | v8.7: Markets US index charts (maximize + pinch zoom), earnings last-month reports via Nasdaq fallback, watch/index charts saved offline
 | v8.8 | code 107 | 2026-11-01T03:03Z | v8.8: offline refresh keeps running in the background (foreground service), no more 'interrupted' when switching apps
 | v8.9 | code 108 | 2026-11-20T20:10Z | v8.9: new 'Prices' refresh level (holdings + watch list prices and charts only); refresh/pull on a stock page now refreshes only that stock
+| v9.0 | code 109 | 2026-12-05T19:16Z | v9.0: ETF tab rebuilt - ranks ~1,000 funds on 5 years of prices (1-year-hold record vs T-bills, momentum, risk, cost, size, holdings); Ask Claude writes a self-contained research prompt after refreshing all data; Import review shows Claude's ranked list beside the app's own scores
