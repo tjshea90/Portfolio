@@ -499,7 +499,12 @@ class EtfTest {
 
     // -------------------------------------------------------- the Claude bridge
 
-    @Test fun `the prompt carries the fund numbers and names the universe gap`() {
+    // MOVED 2026-12-05: the fund list left the stock prompt ([ResearchBridge]) for its own,
+    // fuller request ([com.tj.portfolio.net.EtfReviewBridge]). The "universe gap" this test
+    // used to insist the prompt name (VTI, SCHD...) is closed in the app itself now - those
+    // funds are screened through [com.tj.portfolio.net.EtfCore] - so the prompt states the
+    // universe instead of listing what it is missing.
+    @Test fun `the ETF prompt carries the fund numbers and states the universe`() {
         val set = ResearchSet(
             etfs = listOf(
                 ResearchRow(
@@ -511,15 +516,20 @@ class EtfTest {
             ),
             etfGenerated = System.currentTimeMillis()
         )
-        val prompt = ResearchBridge.prompt(set, emptyList(), emptyList())
+        val bundle = com.tj.portfolio.net.EtfReviewBridge.bundleJson(
+            positions = emptyList(), totals = null, watchlist = emptyList(), fundHoldings = emptyMap(),
+            set = set, previous = null, refreshNote = "test"
+        )
+        val prompt = com.tj.portfolio.net.EtfReviewBridge.prompt(bundle)
         assertTrue("the fund's own numbers must be in the bundle",
             prompt.contains("fiveYearAnnualisedPct"))
         assertTrue("the expense ratio must be in the bundle",
             prompt.contains("expenseRatioPct"))
-        // The whole reason the ETF list asks Claude to RESEARCH rather than explain.
-        assertTrue("the prompt must name the funds Yahoo's screens omit",
-            prompt.contains("VTI") && prompt.contains("SCHD"))
-        assertTrue(prompt.contains("etfs"))
+        assertTrue("the prompt must say what the app's universe is",
+            prompt.contains("widely held funds"))
+        assertTrue(prompt.contains("SMH"))
+        assertFalse("and the stock prompt no longer carries funds",
+            ResearchBridge.prompt(set, emptyList(), emptyList()).contains("SMH"))
     }
 
     @Test fun `a reply's ETF section is parsed, category included`() {

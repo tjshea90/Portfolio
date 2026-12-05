@@ -419,8 +419,10 @@ Here is my read on your lists. I searched the web for the latest on each name.
         val text = ResearchBridge.prompt(set, listOf("AAPL"), listOf("TSLA"))
         // The whole promise of the offline path is "no explanation from me", so the numbers
         // on screen have to be inside the file.
-        listOf("MU", "Micron", "210.5", "248", "GOOD", "VOO", "AAPL", "TSLA")
+        listOf("MU", "Micron", "210.5", "248", "GOOD", "AAPL", "TSLA")
             .forEach { assertTrue("prompt file is missing $it", text.contains(it)) }
+        // Funds have their own request since 2026-12-05 (EtfReviewBridge) - not this one.
+        assertFalse("the ETF list is not part of the stock prompt", text.contains("VOO"))
         // The app's reason lines travel with the rows.
         assertTrue(text.contains("cheap for that growth"))
         // NOTE, found by this test: Android's org.json escapes "/" as "\/", so a reason line
