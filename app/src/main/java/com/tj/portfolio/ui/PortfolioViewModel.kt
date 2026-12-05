@@ -8214,11 +8214,16 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         researchRetry.success(RETRY_ETFS)
         resetResearchPaging(listOf(com.tj.portfolio.data.ResearchSet.SECTION_ETF))
         val cur = _research.value
+        // A fund an older research answer added that the app has now SCORED (it was passed in
+        // as an extra and landed outside the top forty) is shown there, with its numbers - not
+        // carried into the ranking a second time as an unscored row.
+        val scoredOutside = built.etfOthers.mapTo(HashSet()) { it.symbol }
         cacheResearch(
             cur.copy(
                 // Claude's paragraph about VOO does not go stale in six hours, and
                 // re-earning it costs another API call or another file round trip.
-                etfs = carryEtfExplanations(cur.etfs, built.etfs),
+                etfs = carryEtfExplanations(cur.etfs, built.etfs)
+                    .filter { it.etf != null || it.symbol !in scoredOutside },
                 etfGenerated = built.etfGenerated,
                 etfWarnings = built.etfWarnings,
                 etfOthers = built.etfOthers
@@ -8247,7 +8252,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             val t = q[it]?.quoteType.orEmpty()
             t.isEmpty() || t == "ETF"
         }
-        return (held + etfReviewSymbols()).map { it.uppercase() }.toSet()
+        // AND THE FUNDS AN OLDER RESEARCH ANSWER ADDED (rows with no fund numbers): scored by
+        // the app now, like a review's picks, instead of sitting in its ranking unscored.
+        val legacy = _research.value.etfs.filter { it.etf == null }.map { it.symbol }
+        return (held + etfReviewSymbols() + legacy).map { it.uppercase() }.toSet()
     }
 
     /**

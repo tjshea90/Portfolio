@@ -865,13 +865,8 @@ fun ResearchScreen(
                                             com.tj.portfolio.net.ResearchBridge.PROMPT_FILE +
                                             ". The explanations fill in and no API key is " +
                                             "used. Anything Claude adds that the app missed is " +
-                                            "added to the list.\n\n" +
-                                            "The ETF list is the one that asks Claude to go and " +
-                                            "research rather than just explain: the prompt names " +
-                                            "the funds Yahoo's screens leave out and asks for the " +
-                                            "ones that belong on a best-ETF list. Funds Claude " +
-                                            "adds are kept when the list rebuilds itself, because " +
-                                            "the app's own screen can never find them again.",
+                                            "added to the list. Funds are not in this file - the " +
+                                            "ETFs tab has its own Ask Claude.",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
