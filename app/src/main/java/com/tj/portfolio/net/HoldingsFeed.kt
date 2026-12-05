@@ -176,14 +176,15 @@ object HoldingsFeed {
         val nav = fp.optJSONObject("trailingReturnsNav")
         fun pct(key: String): Double? =
             (num(mkt, key) ?: num(nav, key))?.times(100.0)?.takeIf { it.isFinite() && it > -100.0 && it < 100.0 }
-        val asOfObj = mkt?.opt("asOfDate")
-        val asOf = when (asOfObj) {
-            is JSONObject -> asOfObj.optString("fmt").takeIf { it.isNotBlank() && it != "null" }
-                ?: asOfObj.optLong("raw", 0L).takeIf { it > 0L }?.let { day(it) }
-            is Number -> asOfObj.toLong().takeIf { it > 0L }?.let { day(it) }
+        fun asOf(o: JSONObject?): String? = when (val a = o?.opt("asOfDate")) {
+            is JSONObject -> a.optString("fmt").takeIf { it.isNotBlank() && it != "null" }
+                ?: a.optLong("raw", 0L).takeIf { it > 0L }?.let { day(it) }
+            is Number -> a.toLong().takeIf { it > 0L }?.let { day(it) }
             else -> null
-        }.orEmpty()
-        return Trailing(pct("oneYear"), pct("threeYear"), pct("fiveYear"), asOf)
+        }
+        // The NAV block's date when the market block has none - its figures may be the only
+        // ones there, and a Morningstar number without its day reads as an estimate's.
+        return Trailing(pct("oneYear"), pct("threeYear"), pct("fiveYear"), (asOf(mkt) ?: asOf(nav)).orEmpty())
     }
 
     private fun day(epochSec: Long): String =
