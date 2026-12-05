@@ -1,20 +1,13 @@
-# CHECKPOINT 1798 — read me first, then TASKS.md
+# CHECKPOINT 1799 — read me first, then TASKS.md
 
-**Written:** 2026-12-05T21:00:22Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
-**Branch:** `claude/etf-research-claude-integration-um85ft` · **builds on:** `912adf1f` (this checkpoint is the commit after it)
+**Written:** 2026-12-05T21:00:54Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
+**Branch:** `claude/etf-research-claude-integration-um85ft` · **builds on:** `2e857c11` (this checkpoint is the commit after it)
 
 ## Just done
-gated v9.1 (code 110) and pushed it: checkinit, the full unit suite and the
-versionCode check all passed here. NOT yet built - GitHub has not been asked.
+v9.1 (code 110) gated by ship.sh (1722 tests green) and pushed (2e857c11, on origin/main); GitHub build DISPATCHED: android.yml full_build=true on main, run id 47568685558 (https://github.com/tjshea90/Portfolio/actions/runs/47568685558)
 
 ## Do this next
-TRIGGER THE BUILD: mcp__github__actions_run_trigger, method run_workflow, workflow
-android.yml, ref main, inputs {"full_build": "true"}. When that run is green,
-confirm the Release is published (get_release_by_tag is enough) and then run:
-  bash tools/record-release.sh v9.1 "v9.1: ETF 3Y/5Y returns fixed - they were single calendar years (2023/2021), now trailing annualised total returns (Morningstar for the top funds and yours, else estimated from 5 years of prices, marked ≈); same fix in the ranking and in both Ask Claude prompts"
-Do NOT try to send Tj the APK - he downloads it himself from the Release page
-(CLAUDE.md, his rule of 2026-09-11), and this container cannot fetch a private
-repo's release asset bytes anyway.
+Wait for run 47568685558 to go green (gh api repos/tjshea90/Portfolio/actions/runs/47568685558 --jq .conclusion), confirm Release v9.1 (gh api repos/tjshea90/Portfolio/releases/tags/v9.1 --jq .html_url), then bash tools/record-release.sh v9.1 "<ship note>", tick A4 in TASKS.md, ckpt, post the link
 
 *(resuming? CLAUDE.md's "FIRST ACTION OF EVERY SESSION" comes before "Starting a session" — do that one first, or autosave stays off all session.)*
 
@@ -23,6 +16,7 @@ repo's release asset bytes anyway.
 
 ## Last ten checkpoints
 ```
+  2e857c11 ckpt 1798: gated v9.1 (code 110) and pushed it: checkinit, the full unit suite and the 
   912adf1f ckpt 1797: A4: new AnnualizedReturns1205bTest 27/27 green; first full run 1722 tests, o
   2d3d79cd ckpt 1796: A1-A3 ticked in TASKS.md; new AnnualizedReturns1205bTest (27 tests); EtfTest
   3bb14f14 ckpt 1795: Bug fix found in A4 prep: carryExplanations.keepEtfs now carries etfMethod (
@@ -32,5 +26,4 @@ repo's release asset bytes anyway.
   4aa0eb12 ckpt 1791: A1+A2 done: the only annualized figures are the ETF 3Y/5Y; Yahoo's annualRet
   9d8c8ef7 ckpt 1790: Captured Tj's 2026-12-05b request (annualized return numbers Claude says are
   119e9630 ckpt 1789: SHIPPED v9.0 (code 109): GitHub run 47557529667 green, Release published wit
-  c24f44b1 ckpt 1788: v9.0 (code 109) gated by ship.sh and pushed (d74bfbaf); GitHub build DISPATC
 ```
