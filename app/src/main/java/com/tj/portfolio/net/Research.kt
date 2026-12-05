@@ -505,6 +505,7 @@ object Research {
             etfs = etfs,
             etfOthers = others,
             etfGenerated = System.currentTimeMillis(),
+            etfMethod = ResearchSet.ETF_METHOD,
             etfWarnings = warnings
         )
     }
@@ -604,6 +605,7 @@ object Research {
             etfs = ranked,
             etfOthers = others,
             etfGenerated = System.currentTimeMillis(),
+            etfMethod = ResearchSet.ETF_METHOD,
             etfWarnings = if (ranked.isEmpty()) warnings + "No fund carried enough published data to rank" else warnings
         )
     }

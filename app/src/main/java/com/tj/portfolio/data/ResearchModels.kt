@@ -674,6 +674,13 @@ data class ResearchSet(
     val etfs: List<ResearchRow> = emptyList(),
     /** When [etfs] was last built. Its own stamp, because it has its own refresh clock. */
     val etfGenerated: Long = 0L,
+    /**
+     * Which ETF arithmetic built [etfs] - [ETF_METHOD] for a list built by this version. A
+     * list built by an older one is stale whatever its age, and its 3y/5y figures are not
+     * shown (2026-12-05b: before method 2 they were calendar-year returns, see
+     * `EtfScreener.rowOf`). 0 = written before this field existed.
+     */
+    val etfMethod: Int = 0,
     /** Non-fatal problems from the ETF pass alone, kept apart from [warnings]. */
     val etfWarnings: List<String> = emptyList(),
     /**
@@ -764,6 +771,7 @@ data class ResearchSet(
         put("best", JSONArray().also { a -> best.forEach { a.put(it.toJson()) } })
         put("etfs", JSONArray().also { a -> etfs.forEach { a.put(it.toJson()) } })
         if (etfGenerated > 0) put("etfGenerated", etfGenerated)
+        if (etfMethod > 0) put("etfMethod", etfMethod)
         if (etfWarnings.isNotEmpty()) put("etfWarnings", JSONArray(etfWarnings))
         if (etfOthers.isNotEmpty()) put("etfOthers", JSONArray().also { a -> etfOthers.forEach { a.put(it.toJson()) } })
         put("dayTrading", JSONArray().also { a -> dayTrading.forEach { a.put(it.toJson()) } })
@@ -781,6 +789,13 @@ data class ResearchSet(
 
         /** How many rows one page of a section shows. */
         const val PAGE = 10
+
+        /**
+         * The current ETF arithmetic (2026-12-05b). 2 = trailing 3y/5y returns from the price
+         * record and Morningstar, never the screens' calendar-year fields. Raise it whenever a
+         * change makes an already-built list WRONG rather than merely older.
+         */
+        const val ETF_METHOD = 2
 
         fun fromJson(o: JSONObject): ResearchSet {
             // ---- THE VERSION IS FINALLY READ (Round 66 audit, RES-1).
@@ -816,6 +831,7 @@ data class ResearchSet(
                 best = rows("best"),
                 etfs = rows("etfs"),
                 etfGenerated = o.optLong("etfGenerated", 0L),
+                etfMethod = o.optInt("etfMethod", 0),
                 etfWarnings = etfWarn,
                 etfOthers = rows("etfOthers"),
                 dayTrading = rows("dayTrading"),

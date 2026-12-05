@@ -702,6 +702,28 @@ internal fun evictStaleWhy(
     )
 }
 
+/**
+ * A CACHED ETF LIST BUILT BEFORE [com.tj.portfolio.data.ResearchSet.ETF_METHOD] 2
+ * (2026-12-05b) keeps everything except its 3y/5y returns, which were the screens'
+ * calendar-year figures: the two facts-grid cells, the "/yr over 5y" reason line, and the
+ * alternatives' 5y figure are blanked, so a cold start never shows them - not even for the
+ * minute before the rebuild [PortfolioViewModel.etfsStale] now asks for lands, nor all day if
+ * that rebuild cannot reach Yahoo. A list from the current method is returned untouched.
+ */
+internal fun scrubPreMethodEtfReturns(set: com.tj.portfolio.data.ResearchSet): com.tj.portfolio.data.ResearchSet {
+    if (set.etfMethod >= com.tj.portfolio.data.ResearchSet.ETF_METHOD) return set
+    if (set.etfs.isEmpty() && set.etfOthers.isEmpty()) return set
+    fun clean(rows: List<com.tj.portfolio.data.ResearchRow>) = rows.map { r ->
+        val f = r.etf ?: return@map r
+        r.copy(
+            etf = f.copy(threeYearAnnualPct = 0.0, fiveYearAnnualPct = 0.0, returnsEstimated = false, returnsAsOf = ""),
+            reasons = r.reasons.filterNot { it.contains("/yr over 5y") || it.contains("/yr over 3y") },
+            alternatives = r.alternatives.map { it.copy(fiveYearAnnualPct = 0.0) }
+        )
+    }
+    return set.copy(etfs = clean(set.etfs), etfOthers = clean(set.etfOthers))
+}
+
 /** Keep the imported explanation for any fund that survived into a fresh ranking. */
 internal fun carryEtfExplanations(
     old: List<com.tj.portfolio.data.ResearchRow>,
@@ -7626,7 +7648,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         // case where none has for weeks. Evict here too, or a paragraph already stale
         // before the app was ever reopened would sit on screen unchanged until the next
         // TTL rebuild happened to run.
-        val whyEvicted = evictStaleWhy(loaded)
+        val whyEvicted = scrubPreMethodEtfReturns(evictStaleWhy(loaded))
         // SAME REASONING, FOR THE DAY-TRADING PLAN ITSELF - see [evictStaleDayTradingPlan].
         val set = whyEvicted.copy(
             // The newer of the build and the last Claude answer (diff review 2026-09-23, R-3): an
@@ -8129,7 +8151,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun etfsStale(): Boolean {
         val s = _research.value
+        // A LIST BUILT BY OLDER ARITHMETIC IS STALE AT ANY AGE (2026-12-05b) - see
+        // [com.tj.portfolio.data.ResearchSet.etfMethod].
         return s.etfs.isEmpty() || s.etfGenerated <= 0L ||
+            s.etfMethod < com.tj.portfolio.data.ResearchSet.ETF_METHOD ||
             System.currentTimeMillis() - s.etfGenerated >
             com.tj.portfolio.net.Research.ETF_TTL_MS
     }
@@ -8233,6 +8258,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 etfs = carryEtfExplanations(cur.etfs, built.etfs)
                     .filter { it.etf != null || it.symbol !in scoredOutside },
                 etfGenerated = built.etfGenerated,
+                etfMethod = built.etfMethod,
                 etfWarnings = built.etfWarnings,
                 etfOthers = built.etfOthers
             )
@@ -8372,7 +8398,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
         val age = System.currentTimeMillis() - _research.value.etfGenerated
         val rebuilt = if (_research.value.etfs.isEmpty() || _research.value.etfGenerated <= 0L ||
-            age > ETF_ASK_FRESH_MS
+            age > ETF_ASK_FRESH_MS ||
+            // Never send Claude a list built by older arithmetic (2026-12-05b).
+            _research.value.etfMethod < com.tj.portfolio.data.ResearchSet.ETF_METHOD
         ) rebuildEtfsNow() else false
         _etfProgress.value = "Reading what the funds hold…"
         val set = _research.value
