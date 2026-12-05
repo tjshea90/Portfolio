@@ -394,8 +394,10 @@ object EtfReviewBridge {
             when {
                 etfsRebuilt -> "The ETF ranking was rebuilt from fresh data just now."
                 etfAgeMinutes in 0..30 -> "The ETF ranking is $etfAgeMinutes minutes old."
+                // Minutes under two hours - "about 0 hours old" was what 31-59 minutes printed.
                 etfAgeMinutes > 30 -> "The ETF ranking could not be rebuilt just now - it is about " +
-                    "${etfAgeMinutes / 60} hours old, so verify current prices online."
+                    (if (etfAgeMinutes < 120) "$etfAgeMinutes minutes" else "${etfAgeMinutes / 60} hours") +
+                    " old, so verify current prices online."
                 else -> "There is no ETF ranking yet."
             }
         )
