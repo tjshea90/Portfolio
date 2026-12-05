@@ -435,11 +435,15 @@ object Research {
         val enrich = (ranked.take(ETF_HOLDINGS_TOP).map { it.first.first.symbol } +
             extraSet.filter { it in candidates }).distinct()
         var briefs: Map<String, EtfHoldingsBrief> = emptyMap()
+        var trailing: Map<String, FundHoldings> = emptyMap()
         var holdingsScored = false
         if (holdingsOf != null && enrich.isNotEmpty()) {
             progress?.invoke("Reading what the top funds hold…")
-            val funds = runCatching { holdingsOf(enrich) }.getOrDefault(emptyMap())
-                .filterValues { it.isFund && !it.isEmpty }
+            val got = runCatching { holdingsOf(enrich) }.getOrDefault(emptyMap())
+            // MORNINGSTAR'S TRAILING RETURNS ride on the same request (2026-12-05b) - kept for
+            // every fund that answered with them, holdings or not.
+            trailing = got.filterValues { it.hasTrailingReturns }
+            val funds = got.filterValues { it.isFund && !it.isEmpty }
             // Only equity funds' holdings are stocks worth quoting; a bond fund's are CUSIPs.
             val stockSyms = funds.values.filter { it.bondPct < 0.6 }
                 .flatMap { f -> f.holdings.sortedByDescending { it.weight }.take(10).map { it.symbol.uppercase() } }
@@ -463,10 +467,18 @@ object Research {
         }
 
         // ---- 8. THE FINAL SCORE AND ORDER.
+        // THE PUBLISHED TRAILING RETURNS REPLACE THE ESTIMATE where they came back
+        // (2026-12-05b): the top of the list and Tj's own funds are scored and shown on
+        // Morningstar's figures, the rest on their own price record - the same quantity
+        // measured two ways, a fraction of a point apart (audits/2026-12-05b/ANNUALIZED.md).
         val final = ranked.map { (item, lost) ->
-            val r = item.first
+            val r0 = item.first
+            val r = withTrailing(r0, trailing[r0.symbol])
             val b = briefs[r.symbol]
-            val d = if (b != null && holdingsScored) EtfScore.deep(r, stats[r.symbol], b) else item.second
+            val scoreHoldings = b != null && holdingsScored
+            val d = if (scoreHoldings || r !== r0) {
+                EtfScore.deep(r, stats[r.symbol], if (scoreHoldings) b else null)
+            } else item.second
             Ranked(r, d, b, lost.map { it.first })
         }.sortedWith(RANKED_ORDER)
 
@@ -477,9 +489,15 @@ object Research {
         // still a fund he owns and still worth a score.
         val bySymbol = deepScored.associateBy { it.first.symbol }
         val others = extraSet.asSequence().filter { it !in inTop }.mapNotNull { sym ->
-            final.firstOrNull { it.row.symbol == sym } ?: bySymbol[sym]?.let { (r, d) ->
+            final.firstOrNull { it.row.symbol == sym } ?: bySymbol[sym]?.let { (r0, d) ->
+                val r = withTrailing(r0, trailing[sym])
                 val b = briefs[sym]
-                Ranked(r, if (b != null && holdingsScored) EtfScore.deep(r, stats[sym], b) else d, b, emptyList())
+                val scoreHoldings = b != null && holdingsScored
+                Ranked(
+                    r,
+                    if (scoreHoldings || r !== r0) EtfScore.deep(r, stats[sym], if (scoreHoldings) b else null) else d,
+                    b, emptyList()
+                )
             }
         }.sortedWith(RANKED_ORDER).map { toDeepRow(it, stats) }.toList()
 
@@ -515,9 +533,11 @@ object Research {
             runCatching { EtfHistory.stats(w, r.yieldPct, cash) }.getOrNull()?.let { stats[r.symbol] = it }
         }
         var briefs: Map<String, EtfHoldingsBrief> = emptyMap()
+        var trailing: Map<String, FundHoldings> = emptyMap()
         if (holdingsOf != null) {
-            val funds = runCatching { holdingsOf(rows.map { it.symbol }) }.getOrDefault(emptyMap())
-                .filterValues { it.isFund && !it.isEmpty }
+            val got = runCatching { holdingsOf(rows.map { it.symbol }) }.getOrDefault(emptyMap())
+            trailing = got.filterValues { it.hasTrailingReturns }
+            val funds = got.filterValues { it.isFund && !it.isEmpty }
             val stockSyms = funds.values.filter { it.bondPct < 0.6 }
                 .flatMap { f -> f.holdings.sortedByDescending { it.weight }.take(10).map { it.symbol.uppercase() } }
                 .filter { TICKER.matches(it) }.distinct()
@@ -525,10 +545,26 @@ object Research {
             else runCatching { EtfQuotes.raw(stockSyms) }.getOrDefault(emptyMap())
             briefs = funds.mapValues { (_, f) -> EtfScore.brief(f, quotes) }
         }
-        return rows.map { r ->
+        return rows.map { r0 ->
+            val r = withTrailing(r0, trailing[r0.symbol])
             val b = briefs[r.symbol]
             Ranked(r, EtfScore.deep(r, stats[r.symbol], b), b, emptyList())
         }.sortedWith(RANKED_ORDER).map { toDeepRow(it, stats) }
+    }
+
+    /**
+     * [r] carrying Morningstar's trailing 3y/5y returns from [h], when it published any - the
+     * row [EtfScore.deep] then reads as published figures, falling back to the price record
+     * only for a horizon Morningstar left out. The same object when there is nothing to add,
+     * so a caller can tell whether the score needs recomputing.
+     */
+    internal fun withTrailing(r: EtfRow, h: FundHoldings?): EtfRow {
+        if (h == null || !h.hasTrailingReturns) return r
+        return r.copy(
+            threeYearAnnualPct = h.return3yPct ?: 0.0,
+            fiveYearAnnualPct = h.return5yPct ?: 0.0,
+            returnsAsOf = h.returnsAsOf
+        )
     }
 
     /** One ranked fund on its way to a row: the score, its holdings (if read) and the funds it beat. */
@@ -644,7 +680,8 @@ object Research {
                 pillars = d.pillars,
                 holdings = k.brief,
                 read = d.read,
-                returnsEstimated = d.returnsEstimated
+                returnsEstimated = d.returnsEstimated,
+                returnsAsOf = if (r.threeYearAnnualPct != 0.0 || r.fiveYearAnnualPct != 0.0) r.returnsAsOf else ""
             ),
             alternatives = k.lost.map { alternativeOf(it, stats) }
         )
