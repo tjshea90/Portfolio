@@ -303,11 +303,12 @@ class AnnualizedReturns1205bTest {
             etf = EtfFacts(expenseRatio = 0.03, threeYearAnnualPct = 18.6, fiveYearAnnualPct = 15.2,
                 returnsAsOf = "2025-12-02")
         )
-        val j = EtfReviewBridge.fundJson(r, 1, null)
+        val all = EtfReviewBridge.fundJson(r, 1, null)
+        val j = all.getJSONObject("returns")
         assertEquals(18.6, j.getDouble("trailing3yAnnualisedTotalReturnPct"), 1e-9)
         assertEquals(15.2, j.getDouble("trailing5yAnnualisedTotalReturnPct"), 1e-9)
         assertEquals("Morningstar, to 2025-12-02", j.getString("trailingReturnsSource"))
-        assertFalse("the old, ambiguous key must be gone", j.toString().contains("fiveYearAnnualisedPct"))
+        assertFalse("the old, ambiguous key must be gone", all.toString().contains("fiveYearAnnualisedPct"))
     }
 
     // ================================================= lists built by the old arithmetic
