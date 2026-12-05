@@ -88,8 +88,30 @@ object HoldingsFeed {
             }
         }
 
+        // ---- CREDIT QUALITY (2026-12-05). `bondRatings` is an array of one-key objects like
+        // `sectorWeightings` - {"aa": {"raw": 0.727}} - across aaa/aa/a/bbb/bb/b/below_b plus
+        // `us_government` (which OVERLAPS the letter grades: BND reports 51.9% government and
+        // 72.7% AA) and `other`. Investment grade is the four letter grades BBB and above.
+        var gradeSum = 0.0
+        var igSum = 0.0
+        top?.optJSONArray("bondRatings")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val key = o.keys().asSequence().firstOrNull() ?: continue
+                val w = num(o, key) ?: continue
+                if (w <= 0.0) continue
+                when (key.lowercase()) {
+                    "aaa", "aa", "a", "bbb" -> { igSum += w; gradeSum += w }
+                    "bb", "b", "below_b" -> gradeSum += w
+                    else -> {}   // us_government overlaps the grades; "other" is unrated
+                }
+            }
+        }
+        val ig = if (gradeSum >= 0.2) (igSum / gradeSum).coerceIn(0.0, 1.0) else -1.0
+
         return FundHoldings(
             symbol = symbol,
+            investmentGradePct = ig,
             // BOTH tests, because either alone is wrong. `quoteType` is authoritative when
             // present but Yahoo omits it on some listings; a populated `topHoldings` is
             // strong evidence on its own, since an ordinary share has no holdings at all.

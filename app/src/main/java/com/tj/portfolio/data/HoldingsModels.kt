@@ -49,7 +49,13 @@ data class FundHoldings(
     val bondPct: Double = 0.0,
     val cashPct: Double = 0.0,
     val otherPct: Double = 0.0,
-    val fetched: Long = 0L
+    val fetched: Long = 0L,
+    /**
+     * Share of a bond fund's book rated BBB or better, 0..1, from `topHoldings.bondRatings`
+     * (2026-12-05); -1.0 when the fund publishes no ratings (every equity fund). Read for the
+     * ETF ranking's holdings term: a Treasury fund and a junk fund are both "bonds".
+     */
+    val investmentGradePct: Double = -1.0
 ) {
     val isEmpty: Boolean get() = holdings.isEmpty() && sectors.isEmpty() && !hasAssetMix
 
@@ -99,6 +105,7 @@ object HoldingsJson {
         put("stock", h.stockPct); put("bond", h.bondPct)
         put("cash", h.cashPct); put("other", h.otherPct)
         put("fetched", h.fetched)
+        if (h.investmentGradePct >= 0.0) put("ig", h.investmentGradePct)
     }.toString()
 
     /** Total: an unreadable row degrades to "fetch it again", never to an exception. */
@@ -134,7 +141,8 @@ object HoldingsJson {
             expenseRatio = d("expense"),
             stockPct = d("stock"), bondPct = d("bond"),
             cashPct = d("cash"), otherPct = d("other"),
-            fetched = o.optLong("fetched", 0L)
+            fetched = o.optLong("fetched", 0L),
+            investmentGradePct = o.optDouble("ig", -1.0).let { if (it.isFinite()) it else -1.0 }
         )
     }.getOrNull()
 }
