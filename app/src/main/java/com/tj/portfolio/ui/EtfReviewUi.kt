@@ -309,7 +309,9 @@ internal fun sourceUrl(s: String): String? =
 private fun ExpandableText(label: String, text: String, key: String) {
     if (text.isBlank()) return
     var open by rememberSaveable(key) { mutableStateOf(false) }
-    ToggleLine(if (open) "Hide ${label.replaceFirstChar { it.lowercase() }}" else label, open) { open = !open }
+    // "Hide your portfolio..." but "Hide Claude's notes" - a name keeps its capital.
+    val hide = if (label.startsWith("Claude")) label else label.replaceFirstChar { it.lowercase() }
+    ToggleLine(if (open) "Hide $hide" else label, open) { open = !open }
     if (open) Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp))
 }
 
