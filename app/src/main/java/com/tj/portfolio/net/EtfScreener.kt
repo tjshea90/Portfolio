@@ -15,7 +15,7 @@ import org.json.JSONObject
  *
  * ---- WHICH LISTS, AND WHY
  *
- * Three, fetched by [Research.buildEtfs]: `top_etfs_us` six pages deep, `bond_etfs` three,
+ * Three, fetched by [Research.buildEtfs]: `top_etfs_us` six pages deep, `bond_etfs` four,
  * `commodity_etfs` one. That is about 850 distinct funds for ten requests.
  *
  * `top_performing_etfs` is NOT among them, and [Lists.TOP_PERFORMING_UNUSED] records the
@@ -69,6 +69,8 @@ object EtfScreener {
         Lists.TOP_ETFS -> "Yahoo's US ETF screen"
         Lists.BOND -> "Yahoo's bond-ETF screen"
         Lists.COMMODITY -> "Yahoo's commodity-ETF screen"
+        EtfCore.LIST -> "the app's list of widely held funds"
+        EtfCore.EXTRA_LIST -> "your holdings or Claude's picks"
         else -> id.replace('_', ' ')
     }
 

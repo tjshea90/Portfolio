@@ -94,6 +94,7 @@ object HoldingsFeed {
         // 72.7% AA) and `other`. Investment grade is the four letter grades BBB and above.
         var gradeSum = 0.0
         var igSum = 0.0
+        var govSum = 0.0
         top?.optJSONArray("bondRatings")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -103,11 +104,19 @@ object HoldingsFeed {
                 when (key.lowercase()) {
                     "aaa", "aa", "a", "bbb" -> { igSum += w; gradeSum += w }
                     "bb", "b", "below_b" -> gradeSum += w
-                    else -> {}   // us_government overlaps the grades; "other" is unrated
+                    "us_government" -> govSum += w
+                    else -> {}   // "other" is unrated
                 }
             }
         }
-        val ig = if (gradeSum >= 0.2) (igSum / gradeSum).coerceIn(0.0, 1.0) else -1.0
+        // us_government overlaps the letter grades when both are published, so it is only
+        // read when the letters are missing: a Treasury fund that lists itself as 100%
+        // government and no grades is investment grade by definition, not "unknown".
+        val ig = when {
+            gradeSum >= 0.2 -> (igSum / gradeSum).coerceIn(0.0, 1.0)
+            govSum >= 0.5 -> 1.0
+            else -> -1.0
+        }
 
         return FundHoldings(
             symbol = symbol,
