@@ -260,9 +260,12 @@ object EtfReviewBridge {
             if (f.threeMonthPct != 0.0) put("threeMonthPct", r2(f.threeMonthPct))
             // A PRICE change, beside NAV total returns - named so (Round 66 audit, E5).
             if (f.oneYearPct != 0.0) put("oneYearPriceChangePct", r2(f.oneYearPct))
-            if (f.threeYearAnnualPct != 0.0) put("threeYearAnnualisedPct", r2(f.threeYearAnnualPct))
-            if (f.fiveYearAnnualPct != 0.0) put("fiveYearAnnualisedPct", r2(f.fiveYearAnnualPct))
-            if (f.returnsEstimated) put("estimated", true)
+            // TRAILING, ANNUALISED, TOTAL - and named so (2026-12-05b). These keys used to be
+            // `threeYearAnnualisedPct`/`fiveYearAnnualisedPct` and carried the screens'
+            // calendar-2023/2021 returns; Claude checked them against Morningstar and said so.
+            if (f.threeYearAnnualPct != 0.0) put("trailing3yAnnualisedTotalReturnPct", r2(f.threeYearAnnualPct))
+            if (f.fiveYearAnnualPct != 0.0) put("trailing5yAnnualisedTotalReturnPct", r2(f.fiveYearAnnualPct))
+            returnsSource(f)?.let { put("trailingReturnsSource", it) }
         })
         f.stats?.let { s ->
             if (s.hasHoldRecord) put("oneYearHolds", JSONObject().apply {
@@ -466,7 +469,7 @@ corrected in `notes`. List what you relied on in `sources`.
 ## How the app built its numbers (so you can weigh them)
 
 - `appScore` (0-100) is the sum of seven `pillars`, maxima: longRun 20 (0.6 x 5-year + 0.4 x
-  3-year annualised return), consistency 20 (`oneYearHolds`: share of one-year holds that beat
+  3-year trailing annualised total return), consistency 20 (`oneYearHolds`: share of one-year holds that beat
   T-bills, the worst-tenth year, the deepest fall), momentum 18 (12-1 and 6-month return, 50-
   and 200-day averages, distance from the 52-week high), riskAdjusted 8 (return over cash per
   unit of volatility), cost 14, quality 12 (assets, spread or dollar volume, age), holdings 8
@@ -475,8 +478,14 @@ corrected in `notes`. List what you relied on in `sources`.
 - `oneYearHolds`: of every week in the last ~5 years you could have bought the fund, the share
   of one-year holds that were profitable and that beat T-bills, the median one-year return and
   the 10th percentile ("worst tenth").
-- Weekly prices carry no dividends, so the app adds each fund's CURRENT yield to them; returns
-  marked `"estimated": true` were computed that way because no published figure was available.
+- `trailing3yAnnualisedTotalReturnPct` / `trailing5yAnnualisedTotalReturnPct` are TRAILING
+  returns to the date shown, per year, dividends included - not calendar years and not
+  cumulative. `trailingReturnsSource` says where each came from: Morningstar's published
+  figures (read for the top 25 and my own funds), or the app's estimate from five years of
+  weekly prices plus the fund's CURRENT yield (weekly prices carry no dividends). The estimate
+  is usually within about half a point a year of Morningstar's; it drifts further for funds
+  whose payout changed a lot. Check any figure you rely on against Morningstar or the issuer.
+- `oneYearPriceChangePct` is the 52-week PRICE change only - add the yield for a total return.
 - `portfolio.lookThrough` adds my direct stocks to my ETFs' top-ten holdings x my weight in each
   fund, so real concentration is visible.
 - `methodology` in the data repeats all of this in full.
@@ -665,6 +674,20 @@ ${schemaSection()}
                 dropped = dropped
             )
         )
+    }
+
+    /**
+     * Where a fund's trailing 3y/5y returns came from, for the prompt - null when it has
+     * neither. Mirrors the card's note ([com.tj.portfolio.ui.returnsSourceNote]).
+     */
+    internal fun returnsSource(f: com.tj.portfolio.data.EtfFacts): String? {
+        if (f.threeYearAnnualPct == 0.0 && f.fiveYearAnnualPct == 0.0) return null
+        return when {
+            f.returnsAsOf.isNotBlank() && !f.returnsEstimated -> "Morningstar, to ${f.returnsAsOf}"
+            f.returnsAsOf.isNotBlank() ->
+                "Morningstar to ${f.returnsAsOf} where published; the other estimated from weekly prices + current yield"
+            else -> "estimated from 5 years of weekly prices + current yield"
+        }
     }
 
     private fun r1(v: Double): Double = Math.round(v * 10.0) / 10.0
