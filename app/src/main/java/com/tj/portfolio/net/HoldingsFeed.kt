@@ -154,7 +154,10 @@ object HoldingsFeed {
             return1yPct = trailing.r1,
             return3yPct = trailing.r3,
             return5yPct = trailing.r5,
-            returnsAsOf = trailing.asOf
+            returnsAsOf = trailing.asOf,
+            // Asked for, whether or not it answered - so a fund Morningstar has no record for
+            // is not re-requested on every use. See [FundHoldings.performanceChecked].
+            performanceChecked = true
         )
     }
 

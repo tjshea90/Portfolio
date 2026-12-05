@@ -67,7 +67,14 @@ data class FundHoldings(
     val return3yPct: Double? = null,
     val return5yPct: Double? = null,
     /** The day those returns run to, "2026-12-03"; blank when unknown. */
-    val returnsAsOf: String = ""
+    val returnsAsOf: String = "",
+    /**
+     * True when this row came from a request that asked for `fundPerformance` - every row
+     * [com.tj.portfolio.net.HoldingsFeed] parses from 2026-12-05b on, whether or not the
+     * module answered. A FUND cached before that is [stale] at once, so its trailing returns
+     * are read on its next use instead of up to twelve hours later; a stock never needed them.
+     */
+    val performanceChecked: Boolean = false
 ) {
     val isEmpty: Boolean get() = holdings.isEmpty() && sectors.isEmpty() && !hasAssetMix
 
@@ -81,7 +88,7 @@ data class FundHoldings(
     val coverage: Double get() = holdings.sumOf { it.weight }
 
     fun stale(now: Long = System.currentTimeMillis()): Boolean =
-        fetched <= 0L || now - fetched > TTL_MS
+        fetched <= 0L || now - fetched > TTL_MS || (isFund && !performanceChecked)
 
     companion object {
         /**
@@ -125,6 +132,7 @@ object HoldingsJson {
         h.return3yPct?.let { put("r3", it) }
         h.return5yPct?.let { put("r5", it) }
         if (h.returnsAsOf.isNotBlank()) put("rAsOf", h.returnsAsOf)
+        if (h.performanceChecked) put("pc", true)
     }.toString()
 
     /** Total: an unreadable row degrades to "fetch it again", never to an exception. */
@@ -167,7 +175,8 @@ object HoldingsJson {
             return1yPct = n("r1"),
             return3yPct = n("r3"),
             return5yPct = n("r5"),
-            returnsAsOf = o.optString("rAsOf").let { if (it == "null") "" else it }
+            returnsAsOf = o.optString("rAsOf").let { if (it == "null") "" else it },
+            performanceChecked = o.optBoolean("pc", false)
         )
     }.getOrNull()
 }
