@@ -677,6 +677,14 @@ data class ResearchSet(
     /** Non-fatal problems from the ETF pass alone, kept apart from [warnings]. */
     val etfWarnings: List<String> = emptyList(),
     /**
+     * FUNDS TJ HOLDS (OR CLAUDE NAMED) THAT DID NOT MAKE THE RANKED FORTY (2026-12-05).
+     *
+     * Scored by exactly the same arithmetic as [etfs] and kept apart from it, so the ranked
+     * list stays "the best forty" while a fund he already owns can still show its score and
+     * its one-year-hold record - which is half of deciding whether to keep it.
+     */
+    val etfOthers: List<ResearchRow> = emptyList(),
+    /**
      * TODAY'S DAY-TRADING CANDIDATES (Round 67) - built from the SAME screener universe as
      * [trending] and [best] in the same pass, so it shares [generated] rather than owning a
      * clock of its own. See `net/ResearchScore.kt`'s `dayTrading()` for what it is actually
@@ -757,6 +765,7 @@ data class ResearchSet(
         put("etfs", JSONArray().also { a -> etfs.forEach { a.put(it.toJson()) } })
         if (etfGenerated > 0) put("etfGenerated", etfGenerated)
         if (etfWarnings.isNotEmpty()) put("etfWarnings", JSONArray(etfWarnings))
+        if (etfOthers.isNotEmpty()) put("etfOthers", JSONArray().also { a -> etfOthers.forEach { a.put(it.toJson()) } })
         put("dayTrading", JSONArray().also { a -> dayTrading.forEach { a.put(it.toJson()) } })
         if (dtExplained > 0) put("dtExplained", dtExplained)
         if (dtExplainedBy.isNotBlank()) put("dtExplainedBy", dtExplainedBy)
@@ -786,7 +795,7 @@ data class ResearchSet(
                 val out = ArrayList<ResearchRow>(a.length())
                 for (i in 0 until a.length()) {
                     val r = a.optJSONObject(i) ?: continue
-                    ResearchRow.fromJson(r, version, isFundList = key == "etfs")
+                    ResearchRow.fromJson(r, version, isFundList = key == "etfs" || key == "etfOthers")
                         ?.let { out.add(it) }
                 }
                 return out
@@ -808,6 +817,7 @@ data class ResearchSet(
                 etfs = rows("etfs"),
                 etfGenerated = o.optLong("etfGenerated", 0L),
                 etfWarnings = etfWarn,
+                etfOthers = rows("etfOthers"),
                 dayTrading = rows("dayTrading"),
                 generated = o.optLong("generated", 0L),
                 sources = o.text("sources"),
