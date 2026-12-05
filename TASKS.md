@@ -1,5 +1,20 @@
 # TASKS — the current job
 
+## Tj's request, 2026-12-05 (his own words) — Research ▸ ETF tab: audit + best-ETFs ranking + Ask Claude / import
+
+> Look only at the research section etf tab. Audit what it already does, and improve the system as much as possible. It is supposed to load current data on etfs, And give me a list of the best etfs to buy based on strongest chances of profitability if I were to buy it that day and hold it , starting with the best at the top. The criteria can be anything claude deems makes the strongest profitable etfs, such as prior performance, diversification, types of holdings, trends, strength of holdings, etc. Add an ask claude prompt to this section, which creates a prompt file which can be uploaded to claude with comprehensive data for review, including but not limited to, current etf prices and holdings, my current holdings and portfolio, etc. This button should first update all data in the app relevant to the prompt, then create the file for claude with comprehensive context and data to review. The prompt should assume claude has zero context of the request, and explain what the request is and what to do and how to make the file to import back into the portfolio app. The prompt file should advise claude that it can do deep research online and investigate current etf prices and holdings, news, analyst reports, and any information needed to create a well informed and reasoned etf list for the app, while considering what i already have in my portfolio. I should be able to attach the prompt file to a fresh claude session with no context or explanation and it will understand the request file and build the file which i can import back into the portfolio app to update the etf list with claude reasoning and explanation. For this to work, the portfolio app should have an import button to import claude's finished review and the app should be able to refresh the etf section according to claude review file
+
+Branch `claude/etf-research-claude-integration-um85ft`, builds on `953544a1` (v8.9 shipped + tools/prewarm.sh).
+Design notes: audits/2026-12-05/DESIGN.md (written before code). Scope: ONLY Research ▸ ETF tab (+ the import/export plumbing it needs).
+
+- [ ] X0 Audit the ETF tab as it is: data sources, universe, scoring, ranking, caching, refresh, UI; write findings + design to audits/2026-12-05/DESIGN.md
+- [ ] X1 Load current ETF data reliably (quotes, history/returns, holdings, expense ratio, AUM, yield) — batched, cached, Yahoo→Finnhub→Stooq order
+- [ ] X2 Rebuild the ranking: "best ETFs to buy today and hold", best at top, multi-factor (prior performance, trend, risk/drawdown, diversification, holdings quality/strength, cost, liquidity, overlap with Tj's portfolio) with per-ETF reasoning shown
+- [ ] X3 "Ask Claude" button: FIRST refresh all data the prompt needs, THEN write a self-contained prompt file (zero-context explanation, task, deep-research permission, ETF prices/holdings/metrics, Tj's holdings/portfolio, exact import-file format) and share it
+- [ ] X4 Import button: read Claude's finished review file (validate, versioned schema), store it, and refresh the ETF list from it (Claude rank + reasoning/explanation shown; revert to app ranking)
+- [ ] X5 Unit tests (ranking engine, prompt builder, import parser/validator, round-trip), full suite green
+- [ ] X6 Light/full test pass per CLAUDE.md as appropriate; ckpt; ship per auto-ship rule; post Release link
+
 ## Tj's request, 2026-11-20 (his own words) — lightest refresh + stock-page refresh is stock-only
 
 > Make an option which is even lighter than the light refresh which only refreshes current prices of my holdings and watch list and their charts. Also, if I'm currently looking at a stock page and press refresh or pull down to refresh, automatically only refresh the data for that particular stock and do not refresh anything else in the background
