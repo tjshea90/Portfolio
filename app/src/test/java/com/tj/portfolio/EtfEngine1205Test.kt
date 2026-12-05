@@ -213,7 +213,7 @@ class EtfEngine1205Test {
         assertEquals("the score IS the sum of its parts", good.pillars.total.toInt(), good.score)
         assertTrue(good.reasons.any { it.startsWith("1-year holds") })
         assertTrue("the one-line read says it is cheap: ${good.read}", good.read.contains("cheap"))
-        assertTrue(bad.read.contains("pricey"))
+        assertTrue("the read is capitalised: ${bad.read}", bad.read.lowercase().contains("pricey"))
         assertTrue("every part stays inside its ceiling",
             good.pillars.longRun <= EtfPillars.MAX_LONG_RUN && good.pillars.consistency <= EtfPillars.MAX_CONSISTENCY &&
                 good.pillars.momentum <= EtfPillars.MAX_MOMENTUM && good.pillars.riskAdjusted <= EtfPillars.MAX_RISK_ADJUSTED &&
