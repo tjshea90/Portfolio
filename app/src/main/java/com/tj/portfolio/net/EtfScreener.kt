@@ -29,7 +29,7 @@ import org.json.JSONObject
  *
  * Yahoo caps `count` at 100 and honours `start`, so paging is the only way to see past the
  * first hundred funds of a 523-fund list - and every row arrives with its expense ratio, its
- * net assets, its three- and five-year annualised NAV returns, its YTD, its yield, its
+ * net assets, its YTD, its yield, its
  * liquidity and its moving averages already attached. The per-fund alternative -
  * `quoteSummary` with the cookie-and-crumb handshake, one call each - would be eight hundred
  * and fifty requests for the same answer, which the app's provider-safety rule forbids
@@ -244,8 +244,8 @@ object EtfScreener {
      * `v7/finance/quote` that fills the screens' gaps (2026-12-05). Both endpoints name these
      * fields identically and in the same units (checked live against VTI/SCHD/BND), so one
      * reader serves both and a unit fix can never land in only one of them. The v7 quote has
-     * no `annualReturnNavY3`/`Y5`; those read as absent and the ranking computes them from
-     * price history instead.
+     * no `annualReturnNavY3`/`Y5` - and neither endpoint's are read anyway (see the note at
+     * `oneYearPct` below): trailing 3y/5y returns come from price history and Morningstar.
      *
      * Null for anything that is not an ETF, or has no usable ticker.
      */
@@ -291,8 +291,24 @@ object EtfScreener {
                     // The 52-week CHANGE is a price return over exactly one year, which is
                     // the closest thing this feed carries to a one-year total return.
                     oneYearPct = d(q, "fiftyTwoWeekChangePercent"),
-                    threeYearAnnualPct = d(q, "annualReturnNavY3"),
-                    fiveYearAnnualPct = d(q, "annualReturnNavY5"),
+                    // ---- `annualReturnNavY3` / `annualReturnNavY5` ARE NOT READ (2026-12-05b).
+                    //
+                    // They look like three- and five-year annualised NAV returns and were read
+                    // as exactly that from Round 63 until v9.0 - the card's "3Y / yr" and
+                    // "5Y / yr", every Claude prompt's `threeYearAnnualisedPct`, and the
+                    // ranking's long-run term all came from them. They are not. Measured live
+                    // against Yahoo's own adjusted closes, both screens: each is ONE CALENDAR
+                    // YEAR's NAV return - Y3 is 2023, Y5 is 2021 (SMH's were identical in
+                    // September and December). VOO showed "+28.7%/yr over 5y" - that was 2021;
+                    // its real five-year figure was about +10%/yr. SCHD showed 3Y +4.6 beside
+                    // 5Y +29.8, GLD 5Y -4.1 while gold had doubled. Claude, reading them in
+                    // the prompts, kept saying the app's annualised returns were wrong; it was
+                    // right. See audits/2026-12-05b/ANNUALIZED.md for the measurements.
+                    //
+                    // Trailing 3y/5y returns now come from the fund's own five-year price
+                    // record ([EtfHistory.stats]) and, for funds whose holdings are read,
+                    // Morningstar's published trailing returns ([HoldingsFeed]). DO NOT map
+                    // these two fields back onto `threeYearAnnualPct` / `fiveYearAnnualPct`.
                     avgVolume3M = d(q, "averageDailyVolume3Month").takeIf { it > 0 }
                         ?: d(q, "averageDailyVolume10Day"),
                     fiftyDayAvg = d(q, "fiftyDayAverage"),
