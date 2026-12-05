@@ -7410,8 +7410,15 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             }
             return msg
         }
-        if (com.tj.portfolio.net.EtfReviewBridge.looksLikeEtfReview(text) ||
-            com.tj.portfolio.net.ResearchBridge.looksLikeResearch(text) ||
+        // CLAUDE'S ETF REVIEW picked from the Advice or Activity tab opens the ETF tab, where it
+        // is drawn (light test 2026-12-05) - same reason as the tuning answer above: a toast
+        // over a screen that shows none of it reads as if nothing happened.
+        if (com.tj.portfolio.net.EtfReviewBridge.looksLikeEtfReview(text)) {
+            val msg = importResearchFile(text)
+            if (_researchError.value == null) _shareNav.value = ShareDest.RESEARCH
+            return msg
+        }
+        if (com.tj.portfolio.net.ResearchBridge.looksLikeResearch(text) ||
             com.tj.portfolio.net.DayTradingBridge.looksLikeDayTrading(text)
         ) {
             return importResearchFile(text)
