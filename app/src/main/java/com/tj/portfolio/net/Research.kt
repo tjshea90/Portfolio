@@ -669,8 +669,16 @@ object Research {
     /**
      * The order of the ETF list: score, then cost, then size, then ticker.
      *
-     * Named and internal so the tie-break can be tested without a network - see [ETF_ORDER]'s
-     * long note at the call site for why the tie-break is the interesting part.
+     * Named and internal so the tie-break can be tested without a network.
+     *
+     * THE TIE-BREAK MATTERS BECAUSE THE LOSER IS DELETED (Round 66 audit, ETF-4). A stable
+     * sort on score alone kept Yahoo's page order for equal scores, and since the exposure
+     * de-duplication REMOVES the fund that loses a tie, Yahoo's page order was quietly
+     * deciding which S&P 500 tracker Tj gets shown. Ties are the normal case: every term that
+     * could separate two trackers of one index saturates for funds this size. So: cheaper
+     * first (the one difference that is certain and compounds), then larger, then the ticker
+     * - arbitrary but STABLE. An unknown fee sorts last among equals: it cannot claim to be
+     * cheap. [DEEP_ORDER] applies the same rule to the ranking score.
      */
     internal val ETF_ORDER: Comparator<Pair<EtfRow, ResearchScore.Scored>> =
         compareByDescending<Pair<EtfRow, ResearchScore.Scored>> { it.second.score }
