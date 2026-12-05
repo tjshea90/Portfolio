@@ -777,6 +777,7 @@ internal fun carryExplanations(
             etfs = old.etfs,
             etfGenerated = old.etfGenerated,
             etfWarnings = old.etfWarnings,
+            etfOthers = old.etfOthers,
             notes = note,
             explained = explainedAt,
             explainedBy = explainedVia,
@@ -2762,6 +2763,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _researchError = MutableStateFlow<String?>(null)
     val researchError: StateFlow<String?> = _researchError.asStateFlow()
+
+    /**
+     * What the ETF build (or the Ask Claude refresh) is doing right now - "Reading five years
+     * of prices… batch 3 of 7" - blank when idle (2026-12-05). The rebuilt ranking reads up to
+     * forty requests, and a spinner with no words over a twenty-second wait reads as stuck.
+     */
+    private val _etfProgress = MutableStateFlow("")
+    val etfProgress: StateFlow<String> = _etfProgress.asStateFlow()
 
     /**
      * How many rows of each section are on screen. TJ's rule: ten, and nothing more until he
@@ -8114,12 +8123,18 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             if (force) _ui.value = _ui.value.copy(manualRefresh = true, refreshSource = PULL_RESEARCH)
             try {
                 val built = withContext(Dispatchers.IO) {
-                    runCatching { com.tj.portfolio.net.Research.buildEtfs() }
-                        .getOrElse {
-                            com.tj.portfolio.data.ResearchSet(
-                                error = "Couldn't build the ETF list: ${it.message}"
-                            )
-                        }
+                    runCatching {
+                        com.tj.portfolio.net.Research.buildEtfs(
+                            extras = etfExtras(),
+                            holdingsOf = { syms -> fundHoldingsFor(syms) },
+                            progress = { _etfProgress.value = it }
+                        )
+                    }.getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        com.tj.portfolio.data.ResearchSet(
+                            error = "Couldn't build the ETF list: ${it.message}"
+                        )
+                    }
                 }
                 if (built.etfs.isEmpty()) {
                     researchRetry.failure(RETRY_ETFS)
@@ -8139,7 +8154,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                             // re-earning it costs another API call or another file round trip.
                             etfs = carryEtfExplanations(cur.etfs, built.etfs),
                             etfGenerated = built.etfGenerated,
-                            etfWarnings = built.etfWarnings
+                            etfWarnings = built.etfWarnings,
+                            etfOthers = built.etfOthers
                         )
                     )
                     // ---- AND THE FUNDS CLAUDE ADDED GET TODAY'S PRICE (full-tests audit
@@ -8153,6 +8169,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } finally {
                 _researchBusy.value = ""
+                _etfProgress.value = ""
                 // DERIVED, NOT HAND-CLEARED - see syncManualIndicator. This used to blank
                 // `manualRefresh` unconditionally whenever this call was the one that set it,
                 // which is exactly the stranded/stolen-spinner bug documented there: a pull on
@@ -8163,6 +8180,62 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 syncManualIndicator()
             }
         }
+    }
+
+    /**
+     * The funds the ETF ranking must score whether or not they reach its top forty
+     * (2026-12-05): every ETF Tj holds, and every fund Claude's last ETF review named. A
+     * held symbol whose quote says it is an ordinary share is left out; one with no quote yet
+     * is passed along, and the ranking's own quote drops it if it turns out not to be a fund.
+     */
+    internal fun etfExtras(): Set<String> {
+        val q = _quotes.value
+        val held = heldSymbols().filter {
+            val t = q[it]?.quoteType.orEmpty()
+            t.isEmpty() || t == "ETF"
+        }
+        return (held + etfReviewSymbols()).map { it.uppercase() }.toSet()
+    }
+
+    /**
+     * FUND HOLDINGS FOR SEVERAL FUNDS AT ONCE, CACHE FIRST (2026-12-05) - for the ETF ranking
+     * and the Ask Claude refresh. Memory, then the 12-hour disk cache [loadHoldings] already
+     * keeps, then Yahoo one fund at a time with a short pause every few, writing what it
+     * fetched back to both - so a fund the ranking read is instant on its detail screen and
+     * vice versa. A fund Yahoo would not answer for keeps its stale copy rather than nothing.
+     */
+    internal suspend fun fundHoldingsFor(
+        symbols: List<String>,
+        force: Boolean = false
+    ): Map<String, FundHoldings> {
+        val out = LinkedHashMap<String, FundHoldings>()
+        var fetched = 0
+        for (raw in symbols) {
+            val sym = raw.uppercase().trim()
+            if (sym.isBlank() || sym in out) continue
+            val mem = _holdings.value[sym]
+            if (!force && mem != null && !mem.stale()) { out[sym] = mem; continue }
+            val disk = if (mem != null) null else withContext(Dispatchers.IO) {
+                runCatching { db.cachedHoldings(sym) }.getOrNull()
+            }
+            if (disk != null) {
+                _holdings.update { it + (sym to disk) }
+                if (!force && !disk.stale()) { out[sym] = disk; continue }
+            }
+            if (fetched > 0 && fetched % 4 == 0) delay(300L)
+            val fresh = withContext(Dispatchers.IO) {
+                runCatching { com.tj.portfolio.net.HoldingsFeed.holdings(sym) }.getOrNull()
+            }
+            fetched++
+            if (fresh != null) {
+                _holdings.update { it + (sym to fresh) }
+                withContext(Dispatchers.IO) { runCatching { db.cacheHoldings(fresh) } }
+                out[sym] = fresh
+            } else {
+                (mem ?: disk)?.let { out[sym] = it }
+            }
+        }
+        return out
     }
 
     fun researchStale(): Boolean {
