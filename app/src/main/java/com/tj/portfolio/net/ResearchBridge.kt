@@ -57,15 +57,6 @@ object ResearchBridge {
       }
       ... one per stock in the best list below
     ],
-    "etfs": [
-      {
-        "symbol": <string - ticker, uppercase>,
-        "why": <string - 2-4 sentences: what this fund actually holds, what it has returned over the long run, what it costs, and who it suits. Say plainly if it does not deserve a place on a best-ETF list>,
-        "category": <string - what kind of fund it is in a few words, e.g. "broad US equity index", "short-term Treasuries", "semiconductor sector">,
-        "conviction": <integer 1-10, 10 = strongest case as a long-term core holding>
-      }
-      ... one per fund in the ETF list below, PLUS any fund you add - see the ETF note above
-    ],
     "notes": <string - anything the app's numbers got wrong or missed, one short paragraph>
   }
 }"""
@@ -97,11 +88,8 @@ you.
 - **Best** - stocks the app's screen rates as good buys: forward earnings growth, a forward
   multiple that has not already priced it in, price above its 50- and 200-day averages, and
   enough size and liquidity to be ownable.
-- **ETFs** - funds the app ranked on long-run return (five- and three-year annualised NAV
-  returns weighted above anything recent), expense ratio, net assets, dollar volume, how long
-  the fund has existed, and its position against its own 50- and 200-day averages. Leveraged
-  and inverse funds are excluded outright. Distribution yield is shown but deliberately
-  scores nothing - a bond fund and a growth fund are not competing on that axis.
+Funds (ETFs) are not part of this request - the app reviews them through a separate,
+fuller request of their own, so leave them out of your answer.
 
 Each row carries the app's own score out of 100 and the reason lines behind it, so you can
 see exactly what the app based its ranking on.
@@ -115,28 +103,6 @@ see exactly what the app based its ranking on.
    correct the app where its data is stale or wrong - say so in `notes`.
 3. If a stock genuinely belongs in one of these lists and the app missed it, ADD it - a new
    object with a symbol not in my data is fine and the app will pick it up.
-
-### The ETF list needs real research, not just explanation
-
-This is the one section where I need you to go and find things out, because the app's fund
-universe has a genuine hole in it. It is built from Yahoo Finance's own ETF, bond-ETF and
-commodity-ETF screens - about 850 funds - and those screens leave out several of the most
-widely held funds in the US market. Measured directly: VTI, SCHD, AGG, BND, TLT, IWM, VXUS and
-VYM are all absent from them, and there will be others.
-
-So for the ETF list:
-
-1. **Search the web** for what is currently regarded as the best ETFs to hold, and on what
-   grounds - long-run total return, expense ratio, fund size, tracking difference against the
-   index, liquidity and spread, tax efficiency, and how concentrated the fund has become.
-2. **Add the funds my app could not see.** A `symbol` in `etfs` that is not in my data is
-   fine and the app will pick it up, fetch its price and rank it in. If a major, obviously
-   better fund is missing from my list, that is the most useful thing you can hand back.
-3. **Say when the app's ranking is wrong.** A fund can top my score by having had one
-   extraordinary five-year stretch in a single sector. If a row is really a bet rather than a
-   holding, say so in its `why`, and put a low `conviction` on it.
-4. Give each fund a plain `category` so the list can be read as a set rather than as a
-   leaderboard - it is not useful to be told the ten best funds if they are all the same fund.
 
 Be candid. If a row on the "best" list does not deserve to be there, say that in its `why`.
 
@@ -223,37 +189,16 @@ $bundle
             put("asOf", Fmt.day(System.currentTimeMillis()))
             put("dataAgeMinutes", if (set.generated > 0)
                 (System.currentTimeMillis() - set.generated) / 60000L else 0L)
-            // THE FUND LIST HAS ITS OWN CLOCK AND MUST DECLARE IT. Someone who has only
-            // opened the ETFs tab has `generated == 0`, so the line above was telling Claude
-            // the data was zero minutes old over a fund list that can be six hours old - and
-            // the whole reason the ETF section asks for web research is that its numbers may
-            // have moved since the app last screened them.
-            if (set.etfs.isNotEmpty()) {
-                put(
-                    "etfDataAgeMinutes",
-                    if (set.etfGenerated > 0)
-                        (System.currentTimeMillis() - set.etfGenerated) / 60000L else -1L
-                )
-            }
             put("sources", set.sources.ifBlank { Research.SOURCES })
             if (set.warnings.isNotEmpty()) put("feedProblems", JSONArray(set.warnings))
             if (holdings.isNotEmpty()) put("iAlreadyHold", JSONArray(holdings))
             if (watchlist.isNotEmpty()) put("onMyWatchlist", JSONArray(watchlist))
             put("trending", rows(set.trending))
             put("best", rows(set.best))
-            put("etfs", rows(set.etfs))
-            put("etfUniverse", Research.ETF_SOURCES)
-            // SAID OUT LOUD, in the data as well as in the prose, because it is the single
-            // most useful correction the model can make and a reader skimming JSON should
-            // not have to infer it from an absence.
-            // ONE FUND PER EXPOSURE HERE TOO (Round 66 audit, RES-3). This list used to name
-            // both AGG and BND, which are the same exposure - so the app was asking, by name,
-            // for two funds it would then de-duplicate down to one. A hint that wastes half of
-            // what it asks for teaches the model the wrong shape of answer.
-            put(
-                "etfUniverseGaps",
-                JSONArray(listOf("VTI", "SCHD", "BND", "TLT", "IWM", "VXUS", "VYM"))
-            )
+            // NO "etfs" (2026-12-05). The ETF list has its own Claude request -
+            // [EtfReviewBridge] - with the fund-level history, holdings and the portfolio it
+            // needs; sending a thinner copy of it here too asked two different questions about
+            // the same funds and put Claude-added rows into the app's own ranking.
         }
         return root.toString(2)
     }
@@ -276,15 +221,7 @@ own arithmetic; it cannot explain them and it cannot search the web.
   how often each name appears in today's market headlines.
 - "best" - the app's screen rates these good buys: forward earnings growth, an undemanding
   forward multiple, price above the 50- and 200-day averages, adequate size and liquidity.
-- "etfs" - funds ranked on five- and three-year annualised NAV returns (weighted above
-  anything recent), expense ratio, net assets, dollar volume, fund age and trend. Leveraged
-  and inverse funds are excluded. The universe is Yahoo's own ETF screens and it OMITS
-  several of the most widely held US funds - the symbols in "etfUniverseGaps" are examples.
-  Add any fund that belongs on a best-ETF list and is not there; give each one a short
-  "category" so the list reads as a set rather than a leaderboard. Do NOT add leveraged,
-  inverse or single-stock funds - the app excludes them deliberately and drops them again
-  if they arrive. One fund per exposure: if two funds you would add track the same thing,
-  name the better one only - the app keeps one of each and names the rest on its card.
+Funds (ETFs) are reviewed by a separate request in the app - leave them out.
 
 Each row carries the app's score out of 100 and the reason lines behind it.
 
