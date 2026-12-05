@@ -805,6 +805,11 @@ internal fun carryExplanations(
         f.copy(
             etfs = old.etfs,
             etfGenerated = old.etfGenerated,
+            // THE LIST'S METHOD TRAVELS WITH THE LIST (2026-12-05b). `fresh` is a stock build
+            // and never sets it, so without this every thirty-minute stock rebuild re-stamped
+            // a current fund list as method 0: stale at once, and its 3y/5y scrubbed by the
+            // next cold start's [scrubPreMethodEtfReturns].
+            etfMethod = old.etfMethod,
             etfWarnings = old.etfWarnings,
             etfOthers = old.etfOthers,
             notes = note,
