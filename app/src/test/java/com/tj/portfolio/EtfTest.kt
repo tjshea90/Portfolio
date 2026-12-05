@@ -78,8 +78,13 @@ class EtfTest {
         assertEquals(0.35, smh.expenseRatio, 1e-9)
         assertEquals(0.2, smh.yieldPct, 1e-9)
         assertEquals(67_787_031_000.0, smh.netAssets, 1.0)
-        assertEquals(73.21578, smh.threeYearAnnualPct, 1e-5)
-        assertEquals(42.2377, smh.fiveYearAnnualPct, 1e-5)
+        // NOT READ, AND THIS IS THE POINT (2026-12-05b). `annualReturnNavY3`/`Y5` are single
+        // CALENDAR years (2023 and 2021) - SMH's 73.2 is its 2023, not "73.2%/yr over three
+        // years", which is what the card, the ranking and both Claude prompts called it. The
+        // trailing figures now come from Morningstar on the holdings call, or are estimated
+        // from the price record, and never from these two fields.
+        assertEquals(0.0, smh.threeYearAnnualPct, 0.0)
+        assertEquals(0.0, smh.fiveYearAnnualPct, 0.0)
         assertEquals(90.39321, smh.oneYearPct, 1e-5)
         assertEquals(54.55833, smh.ytdReturnPct, 1e-5)
         // AND THE OTHER UNIT TRAP: this feed publishes inception in MILLISECONDS, where the
@@ -522,7 +527,7 @@ class EtfTest {
         )
         val prompt = com.tj.portfolio.net.EtfReviewBridge.prompt(bundle)
         assertTrue("the fund's own numbers must be in the bundle",
-            prompt.contains("fiveYearAnnualisedPct"))
+            prompt.contains("trailing5yAnnualisedTotalReturnPct"))
         assertTrue("the expense ratio must be in the bundle",
             prompt.contains("expenseRatioPct"))
         assertTrue("the prompt must say what the app's universe is",

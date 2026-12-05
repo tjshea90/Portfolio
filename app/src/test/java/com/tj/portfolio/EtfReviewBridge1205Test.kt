@@ -110,7 +110,7 @@ class EtfReviewBridge1205Test {
         listOf(
             "\"positions\"", "AAPL", "SPY", "\"weightPct\"", "\"lookThrough\"", "\"topExposures\"",
             "\"appRanking\"", "VOO", "SCHD", "\"myOtherEtfs\"", "\"oneYearHolds\"", "\"beatCashPct\"",
-            "\"pillars\"", "\"oneYearPriceChangePct\"", "\"fiveYearAnnualisedPct\"", "NVDA",
+            "\"pillars\"", "\"oneYearPriceChangePct\"", "\"trailing5yAnnualisedTotalReturnPct\"", "NVDA",
             "\"watchlist\"", "QQQ", "re-priced just before"
         ).forEach { assertTrue("the data is missing: $it", p.contains(it)) }
         // Holdings never read are said to be unread - not scored as zero.
