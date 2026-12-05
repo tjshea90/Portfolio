@@ -992,7 +992,13 @@ internal fun ResearchCard(
     dayChart: com.tj.portfolio.data.ChartSeries? = null,
     dayChartLoading: Boolean = false,
     /** A Day Trading row - its catalyst line is Claude's "specific risk", and says so (S-2). */
-    dayTrading: Boolean = false
+    dayTrading: Boolean = false,
+    /** Tj holds this fund - the ETF tab says OWNED rather than FOLLOWING (2026-12-05). */
+    owned: Boolean = false,
+    /** Everything Tj holds, for "you already own X inside this fund" - ETF tab only. */
+    held: Set<String> = emptySet(),
+    /** Claude's last ETF review picked this fund - marked on the app's own ranking. */
+    claudePick: Boolean = false
 ) {
     // Colour is by score. See `scoreColor`, and the note there about why it no longer takes
     // a direction. This colour is printed as the score itself, on a 16%-alpha tint that
@@ -1090,9 +1096,13 @@ internal fun ResearchCard(
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(r.symbol, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        if (followed) {
+                        if (owned || followed) {
                             Spacer(Modifier.width(6.dp))
-                            Chip("FOLLOWING", accentText)
+                            Chip(if (owned) "OWNED" else "FOLLOWING", accentText)
+                        }
+                        if (claudePick) {
+                            Spacer(Modifier.width(6.dp))
+                            Chip("CLAUDE PICK", greenText)
                         }
                     }
                     if (r.name.isNotBlank()) Text(
@@ -1184,7 +1194,11 @@ internal fun ResearchCard(
             // sentences and ordered by what happened to score, cannot give. The six here are
             // the ones every fund fact sheet leads with; the reason lines below still explain
             // what the score made of them.
-            r.etf?.let { f -> EtfFactsGrid(f) }
+            r.etf?.let { f ->
+                EtfFactsGrid(f)
+                // What the score is made of and what the fund holds (2026-12-05).
+                EtfInsights(r.symbol, f, held)
+            }
             if (r.alternatives.isNotEmpty()) EtfAlternatives(r.symbol, r.alternatives)
 
             // --- the app's own reasons
