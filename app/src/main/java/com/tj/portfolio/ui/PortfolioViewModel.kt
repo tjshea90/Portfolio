@@ -8187,10 +8187,11 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * The caller owns the busy flag. True when a non-empty list landed.
      */
     private suspend fun rebuildEtfsNow(): Boolean {
+        val extras = etfExtras()
         val built = withContext(Dispatchers.IO) {
             runCatching {
                 com.tj.portfolio.net.Research.buildEtfs(
-                    extras = etfExtras(),
+                    extras = extras,
                     holdingsOf = { syms -> fundHoldingsFor(syms) },
                     progress = { _etfProgress.value = it }
                 )
@@ -8237,6 +8238,15 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         // batched quote per six-hour rebuild, only for those rows.
         val added = _research.value.etfs.filter { it.etf == null }.map { it.symbol }
         if (added.isNotEmpty()) fillResearchPrices(added.take(MAX_PRICE_FILL))
+        // ---- A REVIEW IMPORTED WHILE THIS BUILD WAS RUNNING (light test 2026-12-05). Its
+        // picks were not in `extras` when the build started, and this result just replaced
+        // `etfOthers` - including whatever [scoreEtfExtras] had added for them meanwhile. Score
+        // the ones still missing, so no pick sits "not scored" for the next six hours. Only
+        // symbols this build never tried: one it tried and could not admit (leveraged, not a
+        // fund) is not asked for twice.
+        val have = (_research.value.etfs + _research.value.etfOthers).mapTo(HashSet()) { it.symbol }
+        val late = etfReviewSymbols().map { it.uppercase() }.filter { it !in extras && it !in have }
+        if (late.isNotEmpty()) scoreEtfExtras(late)
         return true
     }
 
@@ -8450,7 +8460,13 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The API-key path: the same refresh, the same question and the same parser, no file round trip. */
+    /**
+     * The API-key path: the same refresh, the same question and the same parser, no file round
+     * trip. On `viewModelScope`, like [explainResearch] (light test 2026-12-05): a web-searching
+     * review runs for minutes and is paid for, and on `fgScope` switching apps while it ran
+     * cancelled the request - the spend gone and no answer. A one-shot request Tj asked for, not
+     * polling, so it is allowed to finish in the background.
+     */
     fun reviewEtfsWithApi() {
         val key = claudeKey()
         if (key.isBlank()) {
@@ -8460,7 +8476,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (_researchBusy.value.isNotEmpty()) { toastResearchBusy(); return }
         etfJob?.cancel()
-        etfJob = fgScope.launch {
+        etfJob = viewModelScope.launch {
             _researchBusy.value = BUSY_ETF_ASK
             _researchError.value = null
             try {
@@ -8538,7 +8554,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * them anyway, as extras.
      */
     private fun scoreEtfExtras(symbols: List<String>) {
-        fgScope.launch {
+        // `viewModelScope`, NOT `fgScope` (light test 2026-12-05): an API review can land while
+        // the app is in the background, and a launch into the cancelled `fgScope` never runs -
+        // the L-3 trap [pendingPriceFill] documents. A handful of one-shot requests.
+        viewModelScope.launch {
             val rows = withContext(Dispatchers.IO) {
                 runCatching {
                     com.tj.portfolio.net.Research.scoreEtfs(symbols, holdingsOf = { fundHoldingsFor(it) })
