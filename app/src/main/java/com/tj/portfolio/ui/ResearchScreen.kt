@@ -565,7 +565,31 @@ fun ResearchScreen(
                                 importEnabled = busy.isEmpty()
                             )
                         }
-                        if (section.blurb.isNotBlank()) {
+                        // ASK CLAUDE / IMPORT REVIEW at the top of the ETF tab (2026-12-05), and
+                        // Claude's review over its list once one is imported.
+                        if (section == Section.ETFS) {
+                            EtfAskPanel(
+                                busy = busy,
+                                progress = etfProgress,
+                                hasReview = review != null,
+                                onAsk = { vm.askClaudeEtfs(sharePrompt) },
+                                onImport = { etfPicker.launch(arrayOf("*/*")) }
+                            )
+                            if (review != null) {
+                                Spacer(Modifier.height(8.dp))
+                                EtfReviewHeader(
+                                    review = review,
+                                    view = etfView,
+                                    appCount = rows.size,
+                                    onView = { vm.setEtfView(it) },
+                                    onRemove = { confirmRemoveReview = true },
+                                    onOpenUrl = onOpenUrl
+                                )
+                            }
+                            if (!claudeView) Spacer(Modifier.height(8.dp))
+                        }
+                        // The blurb describes the APP'S ranking - not drawn over Claude's list.
+                        if (section.blurb.isNotBlank() && !claudeView) {
                             Text(
                                 section.blurb,
                                 style = MaterialTheme.typography.bodySmall,
@@ -575,15 +599,40 @@ fun ResearchScreen(
                     }
                 }
 
-                if (rows.isEmpty()) {
+                if (claudeView && review != null) {
+                    // ---- CLAUDE'S LIST (2026-12-05), in Claude's order, each pick joined with
+                    // the app's own numbers for the same fund. All of it, not paged: it is at
+                    // most forty and it is the list Tj asked for.
+                    items(
+                        review.picks.distinctBy { it.symbol },
+                        key = { "etfpick_${it.symbol}" },
+                        contentType = { "etf-pick" }
+                    ) { pick ->
+                        EtfPickCard(
+                            pick = pick,
+                            row = etfRowBySymbol[pick.symbol],
+                            appRank = etfAppRank[pick.symbol] ?: 0,
+                            owned = pick.symbol in held,
+                            followed = pick.symbol in watched,
+                            held = held,
+                            onOpen = onOpen
+                        )
+                    }
+                    if (review.avoid.isNotEmpty()) {
+                        item(key = "etfavoid") {
+                            EtfAvoidCard(review.avoid, owned = held, onOpen = onOpen)
+                        }
+                    }
+                } else if (rows.isEmpty()) {
                     item(key = "empty") {
                         Text(
                             when {
                                 busy.isNotEmpty() -> "Scanning..."
                                 section == Section.ETFS ->
-                                    "No fund list yet. Pull down, or tap the refresh button, " +
-                                        "to screen about 850 funds. It updates itself every " +
-                                        "six hours after that."
+                                    "No fund list yet. Pull down, or tap the refresh button: the " +
+                                        "app screens about 850 funds, then reads five years of " +
+                                        "prices and the holdings of the best of them. It updates " +
+                                        "itself every six hours after that."
                                 set.isEmpty ->
                                     "Nothing loaded yet. Pull down, or tap the refresh " +
                                         "button, to scan the market."
@@ -627,6 +676,10 @@ fun ResearchScreen(
                             r, r.symbol in watched,
                             onOpen = onOpen,
                             onOpenUrl,
+                            // OWNED, and the stocks Tj holds inside each fund - ETF tab only.
+                            owned = section == Section.ETFS && r.symbol in held,
+                            held = if (section == Section.ETFS) held else emptySet(),
+                            claudePick = section == Section.ETFS && r.symbol in claudeSymbols,
                             sessionSuffix = if (section == Section.DAY_TRADING) sessionSuffix else "",
                             // THE CARD'S OWN 1-DAY CHART (Round 70) - Day Trading only, and null
                             // everywhere else so no other card changes shape. `enrichDayTradingVisible`
@@ -654,6 +707,41 @@ fun ResearchScreen(
                                     "That is all ${rows.size} this pass found.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    // ---- YOUR FUNDS AND CLAUDE'S PICKS OUTSIDE THE TOP FORTY (2026-12-05).
+                    // Scored by the same arithmetic, so every ETF Tj owns has a score even when
+                    // it did not make the list - and he can see why not.
+                    if (section == Section.ETFS) {
+                        val inTop = rows.mapTo(HashSet()) { it.symbol }
+                        val others = set.etfOthers.distinctBy { it.symbol }.filter { it.symbol !in inTop }
+                        if (others.isNotEmpty()) {
+                            item(key = "etfothers_header") {
+                                Column(Modifier.padding(horizontal = 16.dp)) {
+                                    SectionHeader("Your funds and Claude's picks outside the top ${rows.size}")
+                                    Text(
+                                        "Scored the same way as the list above - shown so every fund " +
+                                            "you own has a score, and you can see why it did not make " +
+                                            "the list.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            items(
+                                others,
+                                key = { "etfother_${it.symbol}" },
+                                contentType = { "research-card" }
+                            ) { r ->
+                                ResearchCard(
+                                    r, r.symbol in watched,
+                                    onOpen = onOpen,
+                                    onOpenUrl,
+                                    owned = r.symbol in held,
+                                    held = held,
+                                    claudePick = r.symbol in claudeSymbols
                                 )
                             }
                         }
