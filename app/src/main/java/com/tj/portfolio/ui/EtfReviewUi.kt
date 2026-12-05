@@ -261,7 +261,7 @@ internal fun EtfReviewHeader(
                     open
                 ) { open = !open }
                 if (open) review.sources.forEach { s ->
-                    val url = s.trim().takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                    val url = sourceUrl(s)
                     Text(
                         "- $s",
                         style = MaterialTheme.typography.bodySmall,
@@ -296,6 +296,13 @@ internal fun EtfReviewHeader(
         TextButton(onClick = onRemove) { Text("Remove this review") }
     }
 }
+
+/**
+ * The link inside a source line, if it has one - Claude writes "Title - Publisher - date - URL"
+ * as often as a bare URL, and both should open. Trailing punctuation is not part of a link.
+ */
+internal fun sourceUrl(s: String): String? =
+    Regex("https?://[^\\s<>\"]+").find(s)?.value?.trimEnd('.', ',', ')', ';', ']')
 
 /** A labelled paragraph behind a one-line toggle; draws nothing when [text] is blank. */
 @Composable
