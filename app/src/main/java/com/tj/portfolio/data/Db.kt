@@ -2678,6 +2678,16 @@ object Keys {
     const val WATCH_SUBTAB = "watch_subtab"
 
     /**
+     * Claude's last ETF review, as [EtfReview] JSON (2026-12-05). BACKED UP, unlike
+     * [RESEARCH_CACHE]: it is the product of a round trip Tj made through the Claude app, not
+     * something the app can rebuild by itself.
+     */
+    const val ETF_REVIEW = "etf_review"
+
+    /** Which ETF list the tab shows when a review exists: "claude" (default) or "app". */
+    const val ETF_VIEW = "etf_view"
+
+    /**
      * Which Research list was open last, as an index into `ResearchSet.SECTIONS`.
      *
      * NOT WRITTEN OUT AS "0 = trending, 1 = best, 2 = worst" any more (Round 66). That list
