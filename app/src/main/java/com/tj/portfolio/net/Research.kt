@@ -1,7 +1,10 @@
 package com.tj.portfolio.net
 
 import com.tj.portfolio.data.Consensus2
+import com.tj.portfolio.data.EtfHoldingsBrief
 import com.tj.portfolio.data.EtfRow
+import com.tj.portfolio.data.EtfStats
+import com.tj.portfolio.data.FundHoldings
 import com.tj.portfolio.data.NewsItem
 import com.tj.portfolio.data.ResearchRow
 import com.tj.portfolio.data.ResearchSet
@@ -255,43 +258,74 @@ object Research {
     /** Below this share of the six factors, a row is being ranked on absent data. */
     private const val MIN_ETF_CONFIDENCE = 60
 
+    /** How many funds, best screen-stage score first, get five years of history read. */
+    private const val HISTORY_TOP = 100
+
+    /** Hard ceiling on the history request: eight spark batches of twenty. */
+    private const val HISTORY_MAX = 160
+
     /**
-     * BUILD THE BEST-ETFS LIST.
-     *
-     * Ten requests, wide and shallow, exactly like [build]:
-     *
-     *   * `top_etfs_us` x 6 pages - Yahoo's whole US ETF list, 523 funds;
-     *   * `bond_etfs` x 3 pages - fixed income, which the list above barely covers;
-     *   * `commodity_etfs` x 1 page.
-     *
-     * Every row arrives with its expense ratio, its net assets, its three- and five-year
-     * annualised NAV returns, its YTD, its yield, its liquidity and its moving averages
-     * already attached, so there is no per-fund second stage at all. The equivalent
-     * per-symbol route is `quoteSummary` with the cookie-and-crumb handshake, once each -
-     * nine hundred requests for the same answer.
-     *
-     * ---- WHAT THIS UNIVERSE IS NOT, AND WHY THE SCREEN SAYS SO
-     *
-     * Measured in September 2026: `top_etfs_us` and `top_performing_etfs` return the SAME 523
-     * funds in different orders, so only one of them is fetched - taking both was two hundred
-     * requests a day for a duplicate. And that 523 is not every US ETF: several very widely
-     * held funds are simply not on Yahoo's lists. The app therefore ranks the universe it can
-     * actually see, states which lists that was, and the Claude prompt names the gap and asks
-     * for the funds it is missing by name. That is what TJ asked the online research to be
-     * for - it fills a hole the free feeds genuinely have, rather than re-describing rows the
-     * app already holds.
+     * Below this share of candidates with a usable price history, the history-based ranking
+     * is not used at all - see [buildEtfs], step 5.
      */
-    suspend fun buildEtfs(): ResearchSet = coroutineScope {
+    private const val MIN_HISTORY_COVERAGE = 0.70
+
+    /**
+     * How many of the top-ranked funds get their holdings read and scored. The Ask Claude
+     * refresh reads the same number, so one pass warms the cache for the other.
+     */
+    const val ETF_HOLDINGS_TOP = 25
+
+    /** A symbol worth quoting for the "strength of holdings" check. */
+    private val TICKER = Regex("^[A-Z0-9][A-Z0-9.\\-]{0,11}$")
+
+    /**
+     * BUILD THE BEST-ETFS LIST - "the best ETFs to buy today and hold, best at the top"
+     * (rebuilt 2026-12-05; the measurements and the reasoning are in
+     * `audits/2026-12-05/DESIGN.md`).
+     *
+     *  1. **Screens**: `top_etfs_us` x 6 pages, `bond_etfs` x 4 (it is 394 funds now - three
+     *     pages silently dropped 94 of them), `commodity_etfs` x 1. Sequential.
+     *  2. **The funds the screens leave out** - [EtfCore] (VTI, BND, IWM, VXUS, TLT, SCHD's
+     *     neighbours...) plus [extras] (the ETFs Tj holds, the funds Claude named), in one
+     *     batched quote of up to 50.
+     *  3. **Admission** as before (a price, $25m of assets, $50k a day, not leveraged or
+     *     inverse) and the screen-stage score [EtfScore.best]. Tj's own funds skip the size
+     *     floors - he holds them, so he is owed their score whatever their size.
+     *  4. **Candidates**: the top [HISTORY_TOP] by that score, plus every widely held and
+     *     extra fund that was admitted.
+     *  5. **Five years of weekly prices** for every candidate ([EtfHistory], 20 per request)
+     *     and the T-bill rate, turned into each fund's one-year-hold record, momentum,
+     *     volatility and drawdowns. If fewer than 70% of candidates come back, the whole list
+     *     falls back to the screen-stage score - one scale for every row, never two mixed -
+     *     and a warning says so.
+     *  6. **The ranking score** [EtfScore.deep], then one fund per exposure ([EtfExposure]).
+     *  7. **Holdings** for the top [ETF_HOLDINGS_TOP] and Tj's own funds (cached 12 h by the
+     *     caller's [holdingsOf]), plus one batched quote of their top holdings for analyst
+     *     views and trend - then the final score and order.
+     *  8. The top 40 are [ResearchSet.etfs]; Tj's funds outside them are
+     *     [ResearchSet.etfOthers].
+     *
+     * Roughly 11 screen + 1-2 quote + 5-8 history + up to 25 holdings (usually cached) + 2-5
+     * quote requests, on the six-hour TTL, only while the tab is open or Ask Claude asks.
+     */
+    suspend fun buildEtfs(
+        extras: Set<String> = emptySet(),
+        holdingsOf: (suspend (List<String>) -> Map<String, FundHoldings>)? = null,
+        progress: ((String) -> Unit)? = null
+    ): ResearchSet = coroutineScope {
         val warnings = ArrayList<String>()
+        val extraSet = extras.map { it.uppercase().trim() }.filter { it.isNotBlank() }.toHashSet()
         val plan = listOf(
             EtfScreener.Lists.TOP_ETFS to 6,
-            EtfScreener.Lists.BOND to 3,
+            EtfScreener.Lists.BOND to 4,
             EtfScreener.Lists.COMMODITY to 1
         )
-        // ONE LIST AT A TIME. `fetchAll` is already sequential within a list, and three fund
-        // screens
-        // firing their first pages simultaneously at one host is the burst shape that earns a
-        // 429. This pass has a six-hour TTL - it does not need to be quick, it needs to land.
+        // ---- 1. THE SCREENS, ONE LIST AT A TIME. `fetchAll` is already sequential within a
+        // list, and three fund screens firing their first pages simultaneously at one host is
+        // the burst shape that earns a 429. This pass has a six-hour TTL - it does not need to
+        // be quick, it needs to land.
+        progress?.invoke("Reading Yahoo's fund screens…")
         val universe = LinkedHashMap<String, EtfRow>()
         for ((id, pages) in plan) {
             val got = runCatching { EtfScreener.fetchAll(id, pages) }
@@ -301,16 +335,9 @@ object Research {
                 warnings.add("${EtfScreener.label(id)} did not answer")
                 continue
             }
-            // ---- A LIST THAT ANSWERED PARTLY IS NOT A LIST THAT ANSWERED (Round 66 audit,
-            // ETF-2).
-            //
-            // This used to warn only when a screen returned NOTHING. A screen that returned
-            // its first two pages and then hit a cooldown returned 200 of 523 funds, which is
-            // not nothing, so nothing was said - and the sources note under the list went on
-            // telling TJ it had ranked about 850 funds. He is choosing what to buy from the
-            // top of it; "these are the best funds" and "these are the best of the third of
-            // the funds we managed to read" are different sentences and he is entitled to
-            // know which one he is looking at.
+            // A LIST THAT ANSWERED PARTLY IS NOT A LIST THAT ANSWERED (Round 66 audit, ETF-2):
+            // "the best funds" and "the best of the third of the funds we managed to read" are
+            // different sentences, and Tj is entitled to know which one he is looking at.
             if (!got.complete) {
                 warnings.add(
                     "${EtfScreener.label(id)} answered only ${got.pagesRead} of " +
@@ -324,6 +351,20 @@ object Research {
             }
         }
 
+        // ---- 2. THE FUNDS THE SCREENS LEAVE OUT, AND TJ'S OWN.
+        val missing = (EtfCore.SYMBOLS + extraSet).distinct().filter { it !in universe }
+        if (missing.isNotEmpty()) {
+            progress?.invoke("Adding the widely held funds Yahoo's screens leave out…")
+            val rows = runCatching {
+                EtfQuotes.funds(missing) { if (it in extraSet) EtfCore.EXTRA_LIST else EtfCore.LIST }
+            }.getOrDefault(emptyList())
+            if (rows.isEmpty()) warnings.add(
+                "The widely held funds Yahoo's screens leave out (VTI, BND, IWM, VXUS...) " +
+                    "could not be quoted this time, so they are missing from this ranking."
+            )
+            for (r in rows) universe[r.symbol] = universe[r.symbol]?.merge(r) ?: r
+        }
+
         if (universe.isEmpty()) {
             return@coroutineScope ResearchSet(
                 etfGenerated = 0L,
@@ -333,83 +374,246 @@ object Research {
             )
         }
 
-        val ranked = universe.values.asSequence()
-            .filter { it.price > 0.0 }
-            .filter { it.netAssets <= 0.0 || it.netAssets >= MIN_FUND_ASSETS }
-            .filter { it.dollarVolume <= 0.0 || it.dollarVolume >= MIN_FUND_DOLLAR_VOLUME }
-            // EXCLUDED, NOT PENALISED. A 3x fund's five-year annualised return is
-            // arithmetically enormous and says nothing about whether holding it was wise;
-            // left in, they would take the whole top of the list every time.
-            .filter { !EtfScore.isLeveragedOrInverse(it.name, it.symbol) }
+        // ---- 3. ADMISSION AND THE SCREEN-STAGE SCORE.
+        val base = universe.values.asSequence()
+            .filter { admissible(it, it.symbol in extraSet) }
             .map { it to EtfScore.best(it) }
-            .filter { it.second.confidence >= MIN_ETF_CONFIDENCE }
-            // ---- THE TIE-BREAK MATTERS NOW THAT THE LOSER IS DELETED (Round 66 audit, ETF-4).
-            //
-            // THE BUG THIS FIXES. `sortedByDescending { score }` is a STABLE sort, so equal
-            // scores kept the order they arrived in - which is Yahoo's screen order, held in a
-            // `LinkedHashMap` keyed by fetch sequence. That was survivable while a tie only
-            // put two funds on adjacent rows. Since the exposure de-duplication below, the
-            // fund that loses a tie is REMOVED FROM THE LIST, so Yahoo's page order was
-            // quietly deciding which S&P 500 tracker TJ gets shown.
-            //
-            // And ties are the normal case here, not the edge: every term that could separate
-            // two trackers of one index is saturated for funds this size. The cost ramp is at
-            // full marks anywhere at or below 5bp, so 2bp and 5bp score identically; `logRamp`
-            // tops out at $50bn of assets and $100m of daily volume, which VOO, IVV and SPLG
-            // all clear several times over. What is left is third-decimal noise in the
-            // reported NAV returns, truncated to an Int.
-            //
-            // So the order becomes explicit: cheaper first (the one difference that is
-            // certain, compounds, and is the reason to prefer one tracker over another), then
-            // larger, then the ticker - which is arbitrary but STABLE, so the same inputs
-            // always produce the same list rather than one that reshuffles with Yahoo's mood.
-            // An unknown fee sorts last among equals: it cannot claim to be cheap.
+            .filter { (r, sc) ->
+                sc.confidence >= MIN_ETF_CONFIDENCE || r.symbol in extraSet || EtfCore.contains(r.symbol)
+            }
+            // THE TIE-BREAK MATTERS (Round 66 audit, ETF-4) - see [ETF_ORDER].
             .sortedWith(ETF_ORDER)
             .toList()
-            // ---- ONE FUND PER EXPOSURE (Round 66).
-            //
-            // Applied AFTER the ranking and BEFORE the buffer is cut, which is the only order
-            // that works: dedupe first and the winner of each group would be chosen before it
-            // was scored, cut first and a page of ten could still be five decisions wearing
-            // ten tickers. VOO, IVV and SPLG are the same index, the same holdings and within
-            // a basis point of each other, so they score within a point or two and arrive as
-            // three consecutive rows - pushing out the five funds that would have been the
-            // rest of the page. See [EtfExposure] for why grouping is read off the name and
-            // why it errs toward leaving funds alone.
-            .let { ranked -> EtfExposure.dedupeRows(ranked, name = { it.first.name }) }
-            .take(ETF_BUFFER)
-            .map { (pair, lost) ->
-                toEtfRow(pair.first, pair.second, lost.map { it.first.symbol }).copy(
-                    alternatives = lost.map { (e, _) ->
-                        com.tj.portfolio.data.EtfAlternative(e.symbol, e.name, e.expenseRatio, e.fiveYearAnnualPct)
-                    }
-                )
-            }
+        if (base.isEmpty()) {
+            warnings.add("No fund carried enough published data to rank")
+            return@coroutineScope ResearchSet(etfGenerated = System.currentTimeMillis(), etfWarnings = warnings)
+        }
 
-        if (ranked.isEmpty()) warnings.add("No fund carried enough published data to rank")
+        // ---- 4. CANDIDATES: the top of the screen stage, then Tj's funds, then the core list.
+        val candidates = LinkedHashMap<String, EtfRow>()
+        for ((r, _) in base) {
+            if (candidates.size >= HISTORY_TOP) break
+            candidates[r.symbol] = r
+        }
+        for ((r, _) in base) if (r.symbol in extraSet && candidates.size < HISTORY_MAX) candidates.putIfAbsent(r.symbol, r)
+        for ((r, _) in base) if (EtfCore.contains(r.symbol) && candidates.size < HISTORY_MAX) candidates.putIfAbsent(r.symbol, r)
+
+        // ---- 5. FIVE YEARS OF WEEKLY PRICES, AND THE T-BILL RATE.
+        progress?.invoke("Reading five years of prices for ${candidates.size} funds…")
+        val hist = runCatching {
+            EtfHistory.fetch(candidates.keys.toList()) { done, total ->
+                progress?.invoke("Reading five years of prices… batch $done of $total")
+            }
+        }.getOrDefault(emptyMap())
+        val cash = EtfHistory.Cash.of(hist[EtfHistory.CASH_SYMBOL])
+        val stats = HashMap<String, EtfStats>()
+        for ((sym, r) in candidates) {
+            val w = hist[sym] ?: continue
+            runCatching { EtfHistory.stats(w, r.yieldPct, cash) }.getOrNull()?.let { stats[sym] = it }
+        }
+        val coverage = stats.size.toDouble() / candidates.size.coerceAtLeast(1)
+        if (coverage < MIN_HISTORY_COVERAGE) {
+            // ONE SCALE FOR EVERY ROW. Ranking the funds that have a record on one score and
+            // the rest on another would put two different numbers in the same SCORE circle.
+            warnings.add(
+                "Five-year prices loaded for only ${stats.size} of ${candidates.size} funds, so " +
+                    "this ranking uses the screens' published figures alone - no one-year-hold " +
+                    "record, momentum or risk measures. Pull down in a few minutes for the full ranking."
+            )
+            return@coroutineScope screenOnly(base, extraSet, warnings)
+        }
+        if (!cash.measured) warnings.add(
+            "The T-bill rate did not load, so \"beat cash\" assumes a flat " +
+                "${EtfHistory.FALLBACK_CASH_PCT.toInt()}% a year this time."
+        )
+
+        // ---- 6. THE RANKING SCORE, THEN ONE FUND PER EXPOSURE.
+        val deepScored = candidates.values.map { r -> r to EtfScore.deep(r, stats[r.symbol], null) }
+        val ranked = EtfExposure.dedupeRows(deepScored.sortedWith(DEEP_ORDER), name = { it.first.name })
+
+        // ---- 7. HOLDINGS, for the top of the list and Tj's own funds.
+        val enrich = (ranked.take(ETF_HOLDINGS_TOP).map { it.first.first.symbol } +
+            extraSet.filter { it in candidates }).distinct()
+        var briefs: Map<String, EtfHoldingsBrief> = emptyMap()
+        var holdingsScored = false
+        if (holdingsOf != null && enrich.isNotEmpty()) {
+            progress?.invoke("Reading what the top funds hold…")
+            val funds = runCatching { holdingsOf(enrich) }.getOrDefault(emptyMap())
+                .filterValues { it.isFund && !it.isEmpty }
+            // Only equity funds' holdings are stocks worth quoting; a bond fund's are CUSIPs.
+            val stockSyms = funds.values.filter { it.bondPct < 0.6 }
+                .flatMap { f -> f.holdings.sortedByDescending { it.weight }.take(10).map { it.symbol.uppercase() } }
+                .filter { TICKER.matches(it) }
+                .distinct()
+            val quotes = if (stockSyms.isEmpty()) emptyMap() else {
+                progress?.invoke("Checking analyst views on ${stockSyms.size} top holdings…")
+                runCatching { EtfQuotes.raw(stockSyms) }.getOrDefault(emptyMap())
+            }
+            briefs = funds.mapValues { (_, f) -> EtfScore.brief(f, quotes) }
+            // HOLDINGS ARE SCORED ONLY WHEN MOST OF THE TOP CAME BACK. Eight points for the
+            // funds that answered and none for those that did not would reorder the top of
+            // the list by which quoteSummary calls happened to succeed. Below half, the
+            // holdings are still SHOWN, and score for nobody.
+            val topChecked = ranked.take(ETF_HOLDINGS_TOP).count { it.first.first.symbol in briefs }
+            holdingsScored = topChecked * 2 >= minOf(ETF_HOLDINGS_TOP, ranked.size)
+            if (!holdingsScored) warnings.add(
+                "Holdings loaded for only $topChecked of the top ${minOf(ETF_HOLDINGS_TOP, ranked.size)} " +
+                    "funds, so holdings are shown but not scored this time."
+            )
+        }
+
+        // ---- 8. THE FINAL SCORE AND ORDER.
+        val final = ranked.map { (item, lost) ->
+            val r = item.first
+            val b = briefs[r.symbol]
+            val d = if (b != null && holdingsScored) EtfScore.deep(r, stats[r.symbol], b) else item.second
+            Ranked(r, d, b, lost.map { it.first })
+        }.sortedWith(RANKED_ORDER)
+
+        val top = final.take(ETF_BUFFER)
+        val etfs = top.map { toDeepRow(it, stats) }
+        val inTop = top.mapTo(HashSet()) { it.row.symbol }
+        // Tj's funds outside the forty - including one that lost its exposure group, which is
+        // still a fund he owns and still worth a score.
+        val bySymbol = deepScored.associateBy { it.first.symbol }
+        val others = extraSet.asSequence().filter { it !in inTop }.mapNotNull { sym ->
+            final.firstOrNull { it.row.symbol == sym } ?: bySymbol[sym]?.let { (r, d) ->
+                val b = briefs[sym]
+                Ranked(r, if (b != null && holdingsScored) EtfScore.deep(r, stats[sym], b) else d, b, emptyList())
+            }
+        }.sortedWith(RANKED_ORDER).map { toDeepRow(it, stats) }.toList()
 
         ResearchSet(
-            etfs = ranked,
+            etfs = etfs,
+            etfOthers = others,
             etfGenerated = System.currentTimeMillis(),
             etfWarnings = warnings
         )
     }
 
+    /** One ranked fund on its way to a row: the score, its holdings (if read) and the funds it beat. */
+    private data class Ranked(
+        val row: EtfRow,
+        val deep: EtfScore.Deep,
+        val brief: EtfHoldingsBrief?,
+        val lost: List<EtfRow>
+    )
+
+    private fun admissible(r: EtfRow, isExtra: Boolean): Boolean {
+        if (r.price <= 0.0) return false
+        // EXCLUDED, NOT PENALISED. A 3x fund's five-year annualised return is arithmetically
+        // enormous and says nothing about whether holding it was wise.
+        if (EtfScore.isLeveragedOrInverse(r.name, r.symbol)) return false
+        if (isExtra) return true
+        return (r.netAssets <= 0.0 || r.netAssets >= MIN_FUND_ASSETS) &&
+            (r.dollarVolume <= 0.0 || r.dollarVolume >= MIN_FUND_DOLLAR_VOLUME)
+    }
+
+    /**
+     * THE FALLBACK: the screen-stage score alone, exactly as the list was built before the
+     * history existed. Used only when too little history came back to rank on it honestly.
+     */
+    private fun screenOnly(
+        base: List<Pair<EtfRow, ResearchScore.Scored>>,
+        extraSet: Set<String>,
+        warnings: List<String>
+    ): ResearchSet {
+        val ranked = EtfExposure.dedupeRows(
+            base.filter { it.second.confidence >= MIN_ETF_CONFIDENCE }, name = { it.first.name }
+        ).take(ETF_BUFFER).map { (pair, lost) -> toEtfRow(pair.first, pair.second, lost.map { it.first }) }
+        val inTop = ranked.mapTo(HashSet()) { it.symbol }
+        val others = base.filter { it.first.symbol in extraSet && it.first.symbol !in inTop }
+            .map { toEtfRow(it.first, it.second, emptyList()) }
+        return ResearchSet(
+            etfs = ranked,
+            etfOthers = others,
+            etfGenerated = System.currentTimeMillis(),
+            etfWarnings = if (ranked.isEmpty()) warnings + "No fund carried enough published data to rank" else warnings
+        )
+    }
+
     const val ETF_SOURCES =
-        "Yahoo Finance's own US ETF, bond-ETF and commodity-ETF screens - about 850 funds, " +
-            "each arriving with its expense ratio, net assets, three- and five-year " +
-            "annualised NAV returns, yield and average volume. Scores are computed on the " +
-            "phone from those numbers, weighted toward the long run. Leveraged and inverse " +
-            "funds are excluded, and where several funds track the same thing only the " +
-            "best-scoring one takes a place - the rest are named on its card. Two things " +
-            "these feeds do not carry are tracking difference and the actual holdings, which " +
-            "is why the fund's own page is still worth opening. Yahoo's lists do not cover " +
-            "every US ETF, so anything Claude adds through web research is added here too."
+        "Yahoo Finance's US ETF, bond-ETF and commodity-ETF screens (about 950 funds), plus " +
+            "about ninety widely held funds those screens leave out (VTI, BND, IWM, VXUS...) " +
+            "and any ETF you hold. Each fund's last five years of weekly prices, read from " +
+            "Yahoo, give its one-year-hold record - of every week you could have bought it, " +
+            "how often a year's hold made money and beat T-bills (the 13-week T-bill rate is " +
+            "\"cash\") - plus momentum, volatility and its worst fall. Spark prices carry no " +
+            "dividends, so those figures add the fund's current yield: right on average, " +
+            "wrong in years its payout changed, and marked estimated where they replace a " +
+            "published return. For the top 25, what the fund holds (Yahoo's top ten, sectors " +
+            "and credit ratings) and what analysts think of those holdings. Scores are " +
+            "computed on the phone: long-run return 20, one-year-hold consistency 20, " +
+            "momentum 18, risk-adjusted return 8, cost 14, fund quality 12, holdings 8. " +
+            "Leveraged and inverse funds are excluded, and where several funds track the same " +
+            "thing only the best-scoring one takes a place - the rest are named on its card. " +
+            "Past returns do not promise future ones; this ranks evidence, it does not predict."
+
+    /**
+     * The order of the ranked list: score, then cost, then size, then ticker - the same
+     * tie-break [ETF_ORDER] explains, on the ranking score.
+     */
+    private val DEEP_ORDER: Comparator<Pair<EtfRow, EtfScore.Deep>> =
+        compareByDescending<Pair<EtfRow, EtfScore.Deep>> { it.second.score }
+            .thenBy { if (it.first.expenseRatio >= 0.0) it.first.expenseRatio else Double.MAX_VALUE }
+            .thenByDescending { it.first.netAssets }
+            .thenBy { it.first.symbol }
+
+    private val RANKED_ORDER: Comparator<Ranked> =
+        compareByDescending<Ranked> { it.deep.score }
+            .thenBy { if (it.row.expenseRatio >= 0.0) it.row.expenseRatio else Double.MAX_VALUE }
+            .thenByDescending { it.row.netAssets }
+            .thenBy { it.row.symbol }
+
+    /** A fund that lost its place to a same-exposure winner, as its card names it. */
+    private fun alternativeOf(e: EtfRow, stats: Map<String, EtfStats>): com.tj.portfolio.data.EtfAlternative =
+        com.tj.portfolio.data.EtfAlternative(
+            e.symbol, e.name, e.expenseRatio,
+            e.fiveYearAnnualPct.takeIf { it != 0.0 } ?: stats[e.symbol]?.cagr5Pct ?: 0.0
+        )
+
+    private fun toDeepRow(k: Ranked, stats: Map<String, EtfStats>): ResearchRow {
+        val r = k.row
+        val d = k.deep
+        return ResearchRow(
+            symbol = r.symbol,
+            name = r.name,
+            price = r.price,
+            changePct = r.changePct,
+            score = d.score,
+            // NAMED, NOT SILENTLY DROPPED, and FIRST (Round 66 audit, E3) - see [toEtfRow].
+            reasons = if (k.lost.isEmpty()) d.reasons
+            else listOf(
+                "Same exposure as " + k.lost.joinToString(", ") { it.symbol } +
+                    " - this one scored highest of them"
+            ) + d.reasons,
+            etf = com.tj.portfolio.data.EtfFacts(
+                expenseRatio = r.expenseRatio,
+                netAssets = r.netAssets,
+                yieldPct = r.yieldPct,
+                ytdReturnPct = r.ytdReturnPct,
+                oneYearPct = r.oneYearPct,
+                threeYearAnnualPct = d.threeYearPct,
+                fiveYearAnnualPct = d.fiveYearPct,
+                dollarVolume = r.dollarVolume,
+                inceptionMs = r.inceptionMs,
+                threeMonthPct = r.threeMonthPct,
+                peRatio = r.peRatio,
+                spreadPct = r.spreadPct,
+                stats = stats[r.symbol],
+                pillars = d.pillars,
+                holdings = k.brief,
+                read = d.read,
+                returnsEstimated = d.returnsEstimated
+            ),
+            alternatives = k.lost.map { alternativeOf(it, stats) }
+        )
+    }
 
     private fun toEtfRow(
         r: EtfRow,
         sc: ResearchScore.Scored,
-        alsoTracking: List<String> = emptyList()
+        lost: List<EtfRow> = emptyList()
     ): ResearchRow = ResearchRow(
         symbol = r.symbol,
         name = r.name,
@@ -420,15 +624,11 @@ object Research {
         // holds the same thing is still a fund TJ might prefer - a different issuer, a
         // different broker's commission-free list - so the row it lost to says so.
         //
-        // FIRST, NOT LAST (Round 66 audit, E3). The card renders `reasons.take(6)`, and
-        // `EtfScore.best` already emits six lines for any ordinary large fund: returns, cost,
-        // size, trend, yield and "Found in ...". Appended, this line was the seventh and never
-        // rendered - on VOO, which is the exact case the whole feature was written for. The
-        // blurb and the sources note both promise the alternatives are named on the card, so
-        // eight funds were disappearing from a forty-row list with nothing explaining where.
-        reasons = if (alsoTracking.isEmpty()) sc.reasons
+        // FIRST, NOT LAST (Round 66 audit, E3). The card renders the first few reasons, and
+        // appended this line never rendered - on VOO, the exact case it was written for.
+        reasons = if (lost.isEmpty()) sc.reasons
         else listOf(
-            "Same exposure as " + alsoTracking.joinToString(", ") +
+            "Same exposure as " + lost.joinToString(", ") { it.symbol } +
                 " - this one scored highest of them"
         ) + sc.reasons,
         etf = com.tj.portfolio.data.EtfFacts(
@@ -440,8 +640,12 @@ object Research {
             threeYearAnnualPct = r.threeYearAnnualPct,
             fiveYearAnnualPct = r.fiveYearAnnualPct,
             dollarVolume = r.dollarVolume,
-            inceptionMs = r.inceptionMs
-        )
+            inceptionMs = r.inceptionMs,
+            threeMonthPct = r.threeMonthPct,
+            peRatio = r.peRatio,
+            spreadPct = r.spreadPct
+        ),
+        alternatives = lost.map { alternativeOf(it, emptyMap()) }
     )
 
     /**
