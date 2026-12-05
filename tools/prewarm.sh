@@ -17,6 +17,8 @@ part() { # part <what it warms> <gradle arguments>
   echo "== $name"
   timeout 1500 bash tools/gradle.sh --no-daemon -q --console=plain "$@" || { echo "warm-up part failed: $name"; bad=1; }
 }
+echo "== Robolectric's Android runtime jars (Maven Central rate-limits; the mirror does not)"
+sh tools/robolectric-jars.sh || { echo "warm-up part failed: Robolectric jars"; bad=1; }
 part "the Robolectric tests (Android 10 files)" :app:testDebugUnitTest --tests 'com.tj.portfolio.IndicesTest'
 part "the debug code compiled (a debug APK needs the owner's keystore, which is not in git)" :app:compileDebugKotlin
 echo "warm-up done, problems: $bad"

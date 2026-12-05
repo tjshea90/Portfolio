@@ -175,6 +175,14 @@ python3 tests/ledger_props.py 5000
 compile/run with `javac`/`java` against `app/build/tmp/kotlin-classes/release`)
 so they can't drift from what ships — full commands in `tests/README.md`.
 
+6. **UI tests failing with "Failed to fetch maven artifact
+   org.robolectric:android-all-instrumented:..." are the same 429**, from
+   Robolectric's own runtime download (one 150-210 MB jar per SDK level the
+   tests name). Not a code failure. `sh tools/robolectric-jars.sh` fetches the
+   jars from Google's Maven Central mirror, checks their sha512 and puts them
+   where Robolectric looks (2026-12-05: 25 SDK-34 UI test classes failed this
+   way until it ran).
+
 ## Full unit suite
 
 `./gradlew testDebugUnitTest` — 797 tests as of v7.7. This is what `ship.sh`
