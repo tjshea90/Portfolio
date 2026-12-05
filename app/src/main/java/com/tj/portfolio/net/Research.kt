@@ -491,6 +491,46 @@ object Research {
         )
     }
 
+    /**
+     * SCORE A FEW NAMED FUNDS NOW (2026-12-05) - the funds a Claude review named that the
+     * app's ranking does not hold. The same arithmetic as [buildEtfs] - quote, five years of
+     * prices with the T-bill rate, holdings and their top holdings' analyst views, the ranking
+     * score - for a handful of symbols, without rebuilding the list. Leveraged, inverse and
+     * non-ETF symbols come back as nothing.
+     */
+    suspend fun scoreEtfs(
+        symbols: List<String>,
+        holdingsOf: (suspend (List<String>) -> Map<String, FundHoldings>)? = null
+    ): List<ResearchRow> {
+        val want = symbols.map { it.uppercase().trim() }.filter { it.isNotBlank() }.distinct().take(40)
+        if (want.isEmpty()) return emptyList()
+        val rows = EtfQuotes.funds(want) { EtfCore.EXTRA_LIST }
+            .filter { admissible(it, isExtra = true) }
+        if (rows.isEmpty()) return emptyList()
+        val hist = runCatching { EtfHistory.fetch(rows.map { it.symbol }) }.getOrDefault(emptyMap())
+        val cash = EtfHistory.Cash.of(hist[EtfHistory.CASH_SYMBOL])
+        val stats = HashMap<String, EtfStats>()
+        for (r in rows) {
+            val w = hist[r.symbol] ?: continue
+            runCatching { EtfHistory.stats(w, r.yieldPct, cash) }.getOrNull()?.let { stats[r.symbol] = it }
+        }
+        var briefs: Map<String, EtfHoldingsBrief> = emptyMap()
+        if (holdingsOf != null) {
+            val funds = runCatching { holdingsOf(rows.map { it.symbol }) }.getOrDefault(emptyMap())
+                .filterValues { it.isFund && !it.isEmpty }
+            val stockSyms = funds.values.filter { it.bondPct < 0.6 }
+                .flatMap { f -> f.holdings.sortedByDescending { it.weight }.take(10).map { it.symbol.uppercase() } }
+                .filter { TICKER.matches(it) }.distinct()
+            val quotes = if (stockSyms.isEmpty()) emptyMap()
+            else runCatching { EtfQuotes.raw(stockSyms) }.getOrDefault(emptyMap())
+            briefs = funds.mapValues { (_, f) -> EtfScore.brief(f, quotes) }
+        }
+        return rows.map { r ->
+            val b = briefs[r.symbol]
+            Ranked(r, EtfScore.deep(r, stats[r.symbol], b), b, emptyList())
+        }.sortedWith(RANKED_ORDER).map { toDeepRow(it, stats) }
+    }
+
     /** One ranked fund on its way to a row: the score, its holdings (if read) and the funds it beat. */
     private data class Ranked(
         val row: EtfRow,

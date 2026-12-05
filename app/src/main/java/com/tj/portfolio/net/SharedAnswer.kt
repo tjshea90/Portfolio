@@ -54,6 +54,9 @@ object SharedAnswer {
         /** An engine-tuning answer ([EngineTuning]) - changes to the day-trading engine (2026-09-24c). */
         ENGINE_TUNING,
 
+        /** Claude's ETF review ([EtfReviewBridge], 2026-12-05) - its own payload key, `etfReview`. */
+        ETF_REVIEW,
+
         /** A Trending / Best / ETFs answer ([ResearchBridge]). */
         RESEARCH,
 
@@ -76,6 +79,7 @@ object SharedAnswer {
         if (isOnlyLink(text)) return Kind.LINK
         if (EngineTuning.looksLikeTuning(text)) return Kind.ENGINE_TUNING
         if (DayTradingBridge.looksLikeDayTrading(text)) return Kind.DAY_TRADING
+        if (EtfReviewBridge.looksLikeEtfReview(text)) return Kind.ETF_REVIEW
         if (ResearchBridge.looksLikeResearch(text)) return Kind.RESEARCH
         return Kind.CLAUDE
     }

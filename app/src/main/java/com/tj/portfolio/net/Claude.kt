@@ -357,6 +357,50 @@ say so in notes. Numbers must not contain commas or currency symbols."""
         return ResearchBridge.parse(text)
     }
 
+    /**
+     * CLAUDE'S ETF REVIEW OVER THE API (2026-12-05) - the same prompt body and the same parser
+     * as the file round trip ([EtfReviewBridge]), so the two routes cannot drift apart. More
+     * searches than the research explainer: this request is research first.
+     */
+    suspend fun etfReview(
+        key: String,
+        model: String,
+        bundleJson: String,
+        useWebSearch: Boolean
+    ): EtfReviewBridge.Parsed {
+        val prompt = EtfReviewBridge.apiPrompt(bundleJson, useWebSearch)
+        val msg = JSONObject().apply {
+            put("model", model)
+            put("max_tokens", 16000)
+            put("messages", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("content", prompt)
+            }))
+        }
+        if (useWebSearch) {
+            msg.put("tools", JSONArray().put(JSONObject().apply {
+                put("type", "web_search_20250305")
+                put("name", "web_search")
+                put("max_uses", 15)
+            }))
+        }
+        var r = Http.postJson("$BASE/messages", msg.toString(), headers(key), timeoutMs = LONG_REPLY_TIMEOUT_MS)
+        if (!r.ok && useWebSearch && shouldRetryWithoutTools(r.code, r.body)) {
+            msg.remove("tools")
+            r = Http.postJson("$BASE/messages", msg.toString(), headers(key), timeoutMs = LONG_REPLY_TIMEOUT_MS)
+        }
+        if (!r.ok) return EtfReviewBridge.Parsed(error = apiError(r.code, r.body))
+        val text = textOf(r.body)
+        val parsed = EtfReviewBridge.parse(text, via = "API")
+        if (parsed.review == null && stopReason(r.body) == "max_tokens") {
+            return EtfReviewBridge.Parsed(
+                error = "Claude ran out of room before finishing the review. Turn web search off " +
+                    "in Settings and try again, or use Ask Claude through the Claude app."
+            )
+        }
+        return parsed
+    }
+
     suspend fun dayTrading(
         key: String,
         model: String,
