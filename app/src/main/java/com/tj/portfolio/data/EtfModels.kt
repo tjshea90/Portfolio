@@ -64,8 +64,35 @@ data class EtfRow(
     val inceptionMs: Long = 0L,
     val exchange: String = "",
     /** Which screener lists this fund turned up in. */
-    val lists: Set<String> = emptySet()
+    val lists: Set<String> = emptySet(),
+    /**
+     * The quoted bid and ask (2026-12-05). Both screens and the batched quote carry them, and
+     * the spread they make is a better liquidity figure than dollar volume - it IS the cost of
+     * the round trip. 0.0 = not quoted (after hours some listings blank them).
+     */
+    val bid: Double = 0.0,
+    val ask: Double = 0.0,
+    /**
+     * Trailing P/E of the fund's holdings as Yahoo publishes it (`trailingPE`/`peTTM`);
+     * 0.0 = not published - bond and commodity funds have none. Shown and sent to Claude,
+     * never scored: a P/E only compares like with like, and a fund list mixes sectors.
+     */
+    val peRatio: Double = 0.0
 ) {
+    /**
+     * The bid-ask spread as a percent of the mid price, or -1.0 when it cannot be trusted:
+     * no quote on either side, a crossed quote, or one wider than 5% - which on an ETF that
+     * already cleared the $50k/day liquidity floor is an after-hours placeholder, not a spread
+     * anyone would trade at.
+     */
+    val spreadPct: Double
+        get() {
+            if (bid <= 0.0 || ask <= 0.0 || ask < bid) return -1.0
+            val mid = (bid + ask) / 2.0
+            val s = (ask - bid) / mid * 100.0
+            return if (s.isFinite() && s <= 5.0) s else -1.0
+        }
+
     /** Dollars traded on an average day - what the bid-ask spread is actually paid out of. */
     val dollarVolume: Double get() = if (price > 0 && avgVolume3M > 0) price * avgVolume3M else 0.0
 
@@ -117,7 +144,10 @@ data class EtfRow(
         fiftyTwoWeekLow = if (fiftyTwoWeekLow > 0) fiftyTwoWeekLow else other.fiftyTwoWeekLow,
         inceptionMs = if (inceptionMs > 0) inceptionMs else other.inceptionMs,
         exchange = exchange.ifBlank { other.exchange },
-        lists = lists + other.lists
+        lists = lists + other.lists,
+        bid = if (bid > 0) bid else other.bid,
+        ask = if (ask > 0) ask else other.ask,
+        peRatio = if (peRatio > 0) peRatio else other.peRatio
     )
 }
 
@@ -144,11 +174,30 @@ data class EtfFacts(
     val threeYearAnnualPct: Double = 0.0,
     val fiveYearAnnualPct: Double = 0.0,
     val dollarVolume: Double = 0.0,
-    val inceptionMs: Long = 0L
+    val inceptionMs: Long = 0L,
+    // ---- 2026-12-05: the "buy today and hold" ranking. All optional; a row cached by an
+    // older build simply has none of them, and the card draws what it has.
+    /** Trailing three-month total return, percent; 0.0 = not published. */
+    val threeMonthPct: Double = 0.0,
+    /** See [EtfRow.peRatio]; 0.0 = not published. */
+    val peRatio: Double = 0.0,
+    /** See [EtfRow.spreadPct]; -1.0 = unknown. */
+    val spreadPct: Double = -1.0,
+    /** What five years of weekly prices say - see [EtfStats]. Null = no history read. */
+    val stats: EtfStats? = null,
+    /** The score's seven parts - null on a row scored before 2026-12-05. */
+    val pillars: EtfPillars? = null,
+    /** What the fund holds, in brief - null until the holdings were checked. */
+    val holdings: EtfHoldingsBrief? = null,
+    /** The app's one-line read of the fund ("Cheap, steady, in an uptrend"). */
+    val read: String = "",
+    /** True when the 3y/5y figures were computed from prices + yield, not published NAV. */
+    val returnsEstimated: Boolean = false
 ) {
     val isEmpty: Boolean
         get() = expenseRatio < 0.0 && netAssets <= 0.0 && oneYearPct == 0.0 &&
-            threeYearAnnualPct == 0.0 && fiveYearAnnualPct == 0.0 && ytdReturnPct == 0.0
+            threeYearAnnualPct == 0.0 && fiveYearAnnualPct == 0.0 && ytdReturnPct == 0.0 &&
+            stats == null && pillars == null
 
     fun toJson(): JSONObject = JSONObject().apply {
         if (expenseRatio >= 0) put("expenseRatio", expenseRatio)
@@ -160,6 +209,14 @@ data class EtfFacts(
         if (fiveYearAnnualPct != 0.0) put("fiveYearAnnualPct", fiveYearAnnualPct)
         if (dollarVolume > 0) put("dollarVolume", dollarVolume)
         if (inceptionMs > 0) put("inceptionMs", inceptionMs)
+        if (threeMonthPct != 0.0) put("threeMonthPct", threeMonthPct)
+        if (peRatio > 0) put("pe", peRatio)
+        if (spreadPct >= 0.0) put("spreadPct", spreadPct)
+        stats?.let { put("stats", it.toJson()) }
+        pillars?.let { put("pillars", it.toJson()) }
+        holdings?.let { put("holdings", it.toJson()) }
+        if (read.isNotBlank()) put("read", read)
+        if (returnsEstimated) put("est", true)
     }
 
     companion object {
@@ -181,9 +238,232 @@ data class EtfFacts(
                 threeYearAnnualPct = d("threeYearAnnualPct"),
                 fiveYearAnnualPct = d("fiveYearAnnualPct"),
                 dollarVolume = d("dollarVolume"),
-                inceptionMs = o.optLong("inceptionMs", 0L)
+                inceptionMs = o.optLong("inceptionMs", 0L),
+                threeMonthPct = d("threeMonthPct"),
+                peRatio = d("pe"),
+                spreadPct = o.optDouble("spreadPct", -1.0).let { if (it.isFinite()) it else -1.0 },
+                stats = EtfStats.fromJson(o.optJSONObject("stats")),
+                pillars = EtfPillars.fromJson(o.optJSONObject("pillars")),
+                holdings = EtfHoldingsBrief.fromJson(o.optJSONObject("holdings")),
+                read = o.optString("read").let { if (it == "null") "" else it },
+                returnsEstimated = o.optBoolean("est", false)
             )
             return if (f.isEmpty && f.dollarVolume <= 0.0 && f.inceptionMs <= 0L) null else f
+        }
+    }
+}
+
+/**
+ * WHAT FIVE YEARS OF WEEKLY PRICES SAY ABOUT BUYING THIS FUND AND HOLDING IT (2026-12-05).
+ *
+ * Tj asked for "the best etfs to buy based on strongest chances of profitability if I were to
+ * buy it that day and hold it". The most honest evidence there is for that sentence is the
+ * fund's own record of exactly that trade: every week of the last five years taken as a
+ * start date, held for one year. [profitablePct] is the share of those starts that ended up,
+ * [beatCashPct] the share that beat simply holding Treasury bills over the same weeks - the
+ * one the score uses, because "up" alone is a race a T-bill fund wins every time.
+ *
+ * Built by [com.tj.portfolio.net.EtfHistory.stats] from Yahoo's batched `spark` closes (20
+ * funds per request). Those closes are PRICES: distributions are added back approximately,
+ * with the fund's current trailing yield spread evenly over time. Every caller that shows
+ * these numbers says so.
+ *
+ * Percent fields are percents (12.5 = 12.5%). Nullable fields are null when the history is
+ * too short to say - a two-year-old fund has no five-year growth rate, and a zero would read
+ * as "it returned nothing".
+ */
+data class EtfStats(
+    /** Span of the history read, in years. */
+    val years: Double,
+    /** Annualised volatility of weekly returns. */
+    val volPct: Double,
+    /** Deepest fall from a running peak inside the window - negative or zero. */
+    val maxDrawdownPct: Double,
+    /** How far below its window high the fund is now - negative or zero. */
+    val drawdownNowPct: Double,
+    /** Total return from 12 months ago to 1 month ago - the standard momentum window. */
+    val mom12Pct: Double? = null,
+    val mom6Pct: Double? = null,
+    val mom3Pct: Double? = null,
+    /** How many one-year holds the window contains (one per weekly start). */
+    val holds: Int = 0,
+    val profitablePct: Double = 0.0,
+    val beatCashPct: Double = 0.0,
+    val medianPct: Double = 0.0,
+    /** The 10th-percentile one-year result: nine starts in ten did better than this. */
+    val p10Pct: Double = 0.0,
+    /** Annualised total return computed from the prices + yield, when long enough. */
+    val cagr3Pct: Double? = null,
+    val cagr5Pct: Double? = null,
+    /** Average T-bill yield over the window - what "cash" paid, for the risk-adjusted term. */
+    val cashAvgPct: Double = 0.0,
+    /** True when cash came from the T-bill series rather than the flat fallback rate. */
+    val cashMeasured: Boolean = false
+) {
+    /** Enough one-year holds to call it a record rather than an anecdote (half a year of starts). */
+    val hasHoldRecord: Boolean get() = holds >= MIN_HOLDS
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("y", r2(years)); put("vol", r2(volPct)); put("mdd", r2(maxDrawdownPct))
+        put("ddNow", r2(drawdownNowPct))
+        mom12Pct?.let { put("m12", r2(it)) }
+        mom6Pct?.let { put("m6", r2(it)) }
+        mom3Pct?.let { put("m3", r2(it)) }
+        put("holds", holds)
+        put("prof", r2(profitablePct)); put("cash", r2(beatCashPct))
+        put("med", r2(medianPct)); put("p10", r2(p10Pct))
+        cagr3Pct?.let { put("c3", r2(it)) }
+        cagr5Pct?.let { put("c5", r2(it)) }
+        put("cashAvg", r2(cashAvgPct))
+        if (cashMeasured) put("cashM", true)
+    }
+
+    companion object {
+        const val MIN_HOLDS = 26
+
+        private fun r2(v: Double): Double = Math.round(v * 100.0) / 100.0
+
+        fun fromJson(o: JSONObject?): EtfStats? {
+            if (o == null || !o.has("y")) return null
+            fun d(k: String): Double = o.optDouble(k, 0.0).let { if (it.isFinite()) it else 0.0 }
+            fun n(k: String): Double? =
+                if (o.has(k)) o.optDouble(k, Double.NaN).takeIf { it.isFinite() } else null
+            val years = d("y")
+            if (years <= 0.0) return null
+            return EtfStats(
+                years = years, volPct = d("vol"), maxDrawdownPct = d("mdd"),
+                drawdownNowPct = d("ddNow"), mom12Pct = n("m12"), mom6Pct = n("m6"),
+                mom3Pct = n("m3"), holds = o.optInt("holds", 0).coerceAtLeast(0),
+                profitablePct = d("prof"), beatCashPct = d("cash"), medianPct = d("med"),
+                p10Pct = d("p10"), cagr3Pct = n("c3"), cagr5Pct = n("c5"),
+                cashAvgPct = d("cashAvg"), cashMeasured = o.optBoolean("cashM", false)
+            )
+        }
+    }
+}
+
+/**
+ * THE SEVEN PARTS OF A FUND'S SCORE (2026-12-05) - see [com.tj.portfolio.net.EtfScore.deep]
+ * for what each one measures and why it is weighted as it is. Points, not percents; the
+ * maxima are the constants below and they add to 100.
+ *
+ * [holdingsChecked] separates "the holdings earned nothing" from "the holdings were never
+ * looked at" - only the top of the list is checked, and a card must not print 0/8 over a
+ * fund whose holdings nobody read.
+ */
+data class EtfPillars(
+    val longRun: Double = 0.0,
+    val consistency: Double = 0.0,
+    val momentum: Double = 0.0,
+    val riskAdjusted: Double = 0.0,
+    val cost: Double = 0.0,
+    val quality: Double = 0.0,
+    val holdings: Double = 0.0,
+    val holdingsChecked: Boolean = false,
+    /** False when the score was built without price history (the screen-only fallback). */
+    val withHistory: Boolean = true
+) {
+    val total: Double
+        get() = longRun + consistency + momentum + riskAdjusted + cost + quality + holdings
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("lr", r1(longRun)); put("cs", r1(consistency)); put("mo", r1(momentum))
+        put("ra", r1(riskAdjusted)); put("co", r1(cost)); put("qu", r1(quality))
+        put("ho", r1(holdings))
+        if (holdingsChecked) put("hc", true)
+        if (!withHistory) put("nh", true)
+    }
+
+    companion object {
+        const val MAX_LONG_RUN = 20.0
+        const val MAX_CONSISTENCY = 20.0
+        const val MAX_MOMENTUM = 18.0
+        const val MAX_RISK_ADJUSTED = 8.0
+        const val MAX_COST = 14.0
+        const val MAX_QUALITY = 12.0
+        const val MAX_HOLDINGS = 8.0
+
+        private fun r1(v: Double): Double = Math.round(v * 10.0) / 10.0
+
+        fun fromJson(o: JSONObject?): EtfPillars? {
+            if (o == null || !o.has("lr")) return null
+            fun d(k: String): Double = o.optDouble(k, 0.0).let { if (it.isFinite()) it else 0.0 }
+            return EtfPillars(
+                longRun = d("lr"), consistency = d("cs"), momentum = d("mo"),
+                riskAdjusted = d("ra"), cost = d("co"), quality = d("qu"), holdings = d("ho"),
+                holdingsChecked = o.optBoolean("hc", false), withHistory = !o.optBoolean("nh", false)
+            )
+        }
+    }
+}
+
+/**
+ * WHAT A FUND HOLDS, IN BRIEF (2026-12-05) - the part of [FundHoldings] a ranked card and the
+ * score need, persisted with the row so the card draws from the research cache alone.
+ *
+ * Fractions are 0..1 (Yahoo's unit). -1.0 = unknown wherever 0.0 is a real answer.
+ */
+data class EtfHoldingsBrief(
+    val category: String = "",
+    /** The fund's top holdings (up to ten), largest first. */
+    val top: List<FundHolding> = emptyList(),
+    /** What the listed top holdings add up to - the concentration figure. */
+    val topPct: Double = 0.0,
+    val topSector: String = "",
+    val topSectorPct: Double = 0.0,
+    val stockPct: Double = 0.0,
+    val bondPct: Double = 0.0,
+    val cashPct: Double = 0.0,
+    val otherPct: Double = 0.0,
+    /** Share of the bond book rated BBB or better. */
+    val investmentGradePct: Double = -1.0,
+    /** Share of the top holdings' weight analysts rate Buy or better (Yahoo's average rating). */
+    val buyRatedPct: Double = -1.0,
+    /** Share of the top holdings' weight trading above its own 200-day average. */
+    val above200Pct: Double = -1.0
+) {
+    val isBondFund: Boolean get() = bondPct >= 0.6 && stockPct < 0.3
+    val isEquityFund: Boolean get() = stockPct >= 0.6 || (top.isNotEmpty() && bondPct < 0.3)
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        if (category.isNotBlank()) put("cat", category)
+        if (top.isNotEmpty()) put("top", org.json.JSONArray().also { a ->
+            top.forEach { h -> a.put(JSONObject().apply { put("s", h.symbol); put("n", h.name); put("w", h.weight) }) }
+        })
+        if (topPct > 0) put("topPct", topPct)
+        if (topSector.isNotBlank()) { put("sec", topSector); put("secPct", topSectorPct) }
+        if (stockPct > 0) put("stock", stockPct)
+        if (bondPct > 0) put("bond", bondPct)
+        if (cashPct > 0) put("cashPct", cashPct)
+        if (otherPct > 0) put("other", otherPct)
+        if (investmentGradePct >= 0) put("ig", investmentGradePct)
+        if (buyRatedPct >= 0) put("buy", buyRatedPct)
+        if (above200Pct >= 0) put("a200", above200Pct)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject?): EtfHoldingsBrief? {
+            if (o == null) return null
+            fun d(k: String, def: Double = 0.0): Double =
+                o.optDouble(k, def).let { if (it.isFinite()) it else def }
+            val top = ArrayList<FundHolding>()
+            o.optJSONArray("top")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val e = a.optJSONObject(i) ?: continue
+                    val w = e.optDouble("w", 0.0)
+                    if (!w.isFinite() || w <= 0.0) continue
+                    top.add(FundHolding(e.optString("s").uppercase(), e.optString("n"), w))
+                }
+            }
+            return EtfHoldingsBrief(
+                category = o.optString("cat").let { if (it == "null") "" else it },
+                top = top, topPct = d("topPct"),
+                topSector = o.optString("sec").let { if (it == "null") "" else it },
+                topSectorPct = d("secPct"),
+                stockPct = d("stock"), bondPct = d("bond"), cashPct = d("cashPct"),
+                otherPct = d("other"), investmentGradePct = d("ig", -1.0),
+                buyRatedPct = d("buy", -1.0), above200Pct = d("a200", -1.0)
+            )
         }
     }
 }
