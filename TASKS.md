@@ -7,9 +7,9 @@
 Branch `claude/etf-research-claude-integration-um85ft`, builds on `953544a1` (v8.9 shipped + tools/prewarm.sh).
 Design notes: audits/2026-12-05/DESIGN.md (written before code). Scope: ONLY Research ▸ ETF tab (+ the import/export plumbing it needs).
 
-- [ ] X0 Audit the ETF tab as it is: data sources, universe, scoring, ranking, caching, refresh, UI; write findings + design to audits/2026-12-05/DESIGN.md
-- [ ] X1 Load current ETF data reliably (quotes, history/returns, holdings, expense ratio, AUM, yield) — batched, cached, Yahoo→Finnhub→Stooq order
-- [ ] X2 Rebuild the ranking: "best ETFs to buy today and hold", best at top, multi-factor (prior performance, trend, risk/drawdown, diversification, holdings quality/strength, cost, liquidity, overlap with Tj's portfolio) with per-ETF reasoning shown
+- [x] X0 Audit the ETF tab as it is: data sources, universe, scoring, ranking, caching, refresh, UI; write findings + design to audits/2026-12-05/DESIGN.md
+- [ ] X1 Load current ETF data reliably (quotes, history/returns, holdings, expense ratio, AUM, yield) — batched, cached, Yahoo→Finnhub→Stooq order — PROGRESS: code in + compiles (EtfCore, EtfQuotes, EtfHistory, bond 4 pages, HoldingsFeed IG); unit tests pending (X5)
+- [ ] X2 Rebuild the ranking: "best ETFs to buy today and hold", best at top, multi-factor (prior performance, trend, risk/drawdown, diversification, holdings quality/strength, cost, liquidity, overlap with Tj's portfolio) with per-ETF reasoning shown — PROGRESS: EtfScore.deep + Research.buildEtfs(extras, holdingsOf, progress) + ResearchSet.etfOthers in + compiles; VM wiring/UI/tests pending
 - [ ] X3 "Ask Claude" button: FIRST refresh all data the prompt needs, THEN write a self-contained prompt file (zero-context explanation, task, deep-research permission, ETF prices/holdings/metrics, Tj's holdings/portfolio, exact import-file format) and share it
 - [ ] X4 Import button: read Claude's finished review file (validate, versioned schema), store it, and refresh the ETF list from it (Claude rank + reasoning/explanation shown; revert to app ranking)
 - [ ] X5 Unit tests (ranking engine, prompt builder, import parser/validator, round-trip), full suite green

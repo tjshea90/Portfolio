@@ -1,21 +1,23 @@
-# CHECKPOINT 1778 — read me first, then TASKS.md
+# CHECKPOINT 1779 — read me first, then TASKS.md
 
-**Written:** 2026-12-05T18:09:04Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
-**Branch:** `claude/etf-research-claude-integration-um85ft` · **builds on:** `042626b4` (this checkpoint is the commit after it)
+**Written:** 2026-12-05T18:20:00Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
+**Branch:** `claude/etf-research-claude-integration-um85ft` · **builds on:** `429fd236` (this checkpoint is the commit after it)
 
 ## Just done
-X1 partial (not compiled yet): EtfModels (EtfRow bid/ask/pe/spreadPct; EtfFacts stats/pillars/holdings/read/est; new EtfStats/EtfPillars/EtfHoldingsBrief), FundHoldings.investmentGradePct + bondRatings parse, EtfScreener.rowOf shared parser, net/EtfCore.kt (curated most-held list), net/EtfQuotes.kt (raw batched v7 quote w/ crumb)
+X1+X2 engine compiled: EtfHistory (spark 5y weekly <=20/batch + ^IRX cash, pure stats incl 1-yr-hold record), EtfScore.deep 7 pillars + brief/holdingStrength, Research.buildEtfs rewritten (screens bond x4, core supplement via EtfQuotes, candidates top100+core+extras, history coverage>=70% else screen-only fallback, dedupe, holdings top25 via holdingsOf lambda, etfOthers), ResearchSet.etfOthers codec, HoldingsFeed Treasury IG, list labels; X0 ticked
 
 ## Do this next
-X1 rest: net/EtfHistory.kt (spark 5y weekly <=20/batch + ^IRX, parse, pure stats per DESIGN.md); bond_etfs 4 pages in Research.buildEtfs; compile via bash tools/gradle.sh :app:compileDebugKotlin; then X2 EtfScore.deep + pipeline per audits/2026-12-05/DESIGN.md
+VM wiring: loadEtfs passes extras (held ETFs + Claude picks) + holdingsOf (memory/disk/network FundHoldings, 12h cache) + progress StateFlow; carry etfOthers in carryEtfExplanations/keepEtfs; then X3 EtfReviewBridge prompt + askClaudeEtfs, X4 import/UI, X5 tests
 
 *(resuming? CLAUDE.md's "FIRST ACTION OF EVERY SESSION" comes before "Starting a session" — do that one first, or autosave stays off all session.)*
 
 ## Uncommitted right now
      M CHECKPOINT.md
+     M TASKS.md
 
 ## Last ten checkpoints
 ```
+  c4876592 ckpt 1778: X1 partial (not compiled yet): EtfModels (EtfRow bid/ask/pe/spreadPct; EtfFa
   f1a5fb49 ckpt 1777: X0 done: audits/2026-12-05/DESIGN.md (audit: bond list truncated 394>300, 38
   36235bd4 ckpt 1776: Recorded Tj's 2026-12-05 request (Research ETF tab audit + best-ETF ranking 
   4e2701c1 ckpt 1775: v8.9 shipped: GitHub run #53 green, Release published, recorded in BUILDLOG.
@@ -25,8 +27,7 @@ X1 rest: net/EtfHistory.kt (spark 5y weekly <=20/batch + ^IRX, parse, pure stats
   e9c417ff ckpt 1771: Recorded Tj's 2026-11-20 request (Prices-only refresh level + stock-page ref
   209cecef ckpt 1770: handoff saved (.handoff/, CLAUDE.md/AGENTS.md learnings)
   bbf0dcbf ckpt 1769: v8.8 released and recorded
-  87d5ebab ckpt 1768: offline refresh survives backgrounding: dataSync foreground service + fgScop
 ```
 
-(5 automatic checkpoint(s) since the last deliberate one — the
+(6 automatic checkpoint(s) since the last deliberate one — the
 session was still mid-step. `git diff` against it shows what changed.)
