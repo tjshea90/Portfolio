@@ -210,6 +210,8 @@ const val BUSY_ETF_ASK = "etf-ask"
 /** Which ETF list the tab shows while a Claude review exists (2026-12-05). */
 const val ETF_VIEW_CLAUDE = "claude"
 const val ETF_VIEW_APP = "app"
+/** An ETF ranking younger than this is not rebuilt by Ask Claude - see [PortfolioViewModel.askClaudeEtfs]. */
+const val ETF_ASK_FRESH_MS = 20 * 60 * 1000L
 
 /** Backoff keys for the two Research builds. See `PortfolioViewModel.researchRetry`. */
 private const val RETRY_STOCKS = "research"
@@ -7408,7 +7410,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             }
             return msg
         }
-        if (com.tj.portfolio.net.ResearchBridge.looksLikeResearch(text) ||
+        if (com.tj.portfolio.net.EtfReviewBridge.looksLikeEtfReview(text) ||
+            com.tj.portfolio.net.ResearchBridge.looksLikeResearch(text) ||
             com.tj.portfolio.net.DayTradingBridge.looksLikeDayTrading(text)
         ) {
             return importResearchFile(text)
@@ -7490,7 +7493,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                     // never waited on it. Bounded for the same reason as the cache wait.
                     val kind = com.tj.portfolio.net.SharedAnswer.classify(item.text)
                     if (kind == com.tj.portfolio.net.SharedAnswer.Kind.RESEARCH ||
-                        kind == com.tj.portfolio.net.SharedAnswer.Kind.DAY_TRADING
+                        kind == com.tj.portfolio.net.SharedAnswer.Kind.DAY_TRADING ||
+                        kind == com.tj.portfolio.net.SharedAnswer.Kind.ETF_REVIEW
                     ) kotlinx.coroutines.withTimeoutOrNull(90_000) { _researchBusy.first { it.isEmpty() } }
                     val r = runCatching { importShared(item.text) }
                         .getOrElse { ShareImport("Couldn't import that share: ${it.message}", null) }
@@ -7531,6 +7535,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 jumpToResearch(ShareDest.DAY_TRADING)
                 ShareImport(msg, ShareDest.DAY_TRADING)
             }
+            com.tj.portfolio.net.SharedAnswer.Kind.ETF_REVIEW -> {
+                val parsed = runCatching { com.tj.portfolio.net.EtfReviewBridge.parse(text) }
+                    .getOrElse { return ShareImport("Couldn't read that file: ${it.message}", null) }
+                val msg = applyEtfReview(parsed)
+                if (parsed.review == null) return ShareImport(msg, null)
+                jumpToResearchSection(com.tj.portfolio.data.ResearchSet.SECTION_ETF)
+                ShareImport(msg, ShareDest.RESEARCH)
+            }
             com.tj.portfolio.net.SharedAnswer.Kind.RESEARCH -> {
                 val parsed = runCatching { com.tj.portfolio.net.ResearchBridge.parse(text) }
                     .getOrElse { return ShareImport("Couldn't read that file: ${it.message}", null) }
@@ -7550,6 +7562,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * Persisted as well as published, so a Research screen composed AFTER this (the usual case:
      * the Watch tab is opened by the same share) starts on the right section by itself.
      */
+    /** Point the Research screen at one named section - see [jumpToResearch]. */
+    private fun jumpToResearchSection(section: String) {
+        val target = com.tj.portfolio.data.ResearchSet.SECTIONS.indexOf(section)
+        if (target < 0) return
+        setResearchTab(target)
+        _researchJump.value = target
+    }
+
     private fun jumpToResearch(dest: ShareDest) {
         val sections = com.tj.portfolio.data.ResearchSet.SECTIONS
         val dt = sections.indexOf(com.tj.portfolio.data.ResearchSet.SECTION_DAY_TRADING)
@@ -8271,6 +8291,266 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         return out
     }
 
+    // ------------------------------------------------ ETF REVIEW - Ask Claude / Import (2026-12-05)
+
+    /** The funds Claude's last review ranked, best first - extras for the next ETF build. */
+    fun etfReviewSymbols(): List<String> = _etfReview.value?.symbols.orEmpty()
+
+    fun setEtfView(view: String) {
+        val v = if (view == ETF_VIEW_APP) ETF_VIEW_APP else ETF_VIEW_CLAUDE
+        _etfView.value = v
+        db.set(Keys.ETF_VIEW, v)
+    }
+
+    /** Forget Claude's review; the tab goes back to the app's own ranking. */
+    fun removeEtfReview() {
+        _etfReview.value = null
+        db.set(Keys.ETF_REVIEW, "")
+        setEtfView(ETF_VIEW_CLAUDE)
+        toast("Claude's ETF review removed - showing the app's own ranking")
+    }
+
+    /** Held symbols whose quote (or holdings) says they are funds. */
+    private fun heldEtfSymbols(): List<String> {
+        val q = _quotes.value
+        val h = _holdings.value
+        return heldSymbols().filter { q[it]?.quoteType == "ETF" || h[it]?.isFund == true }.sorted()
+    }
+
+    /** What the Ask Claude refresh managed - said in the prompt, so Claude knows how fresh it is. */
+    private data class EtfAskData(
+        val holdings: Map<String, FundHoldings>,
+        val quotesOk: Boolean,
+        val rebuilt: Boolean,
+        val holdingsOk: Boolean
+    )
+
+    /**
+     * "FIRST UPDATE ALL DATA IN THE APP RELEVANT TO THE PROMPT" (Tj, 2026-12-05). In order:
+     *  1. every holding re-priced - one batched quote;
+     *  2. the ETF ranking rebuilt unless it is under [ETF_ASK_FRESH_MS] old (a rebuild is up to
+     *     forty requests; one made five minutes ago is as current as Yahoo's feeds get);
+     *  3. what the top funds and every ETF Tj owns hold - cache-first, so funds the rebuild just
+     *     read cost nothing.
+     * Each step that fails is recorded, never fatal: the prompt is still written, from the
+     * freshest data there is, and tells Claude which parts could not be refreshed.
+     */
+    private suspend fun refreshForEtfClaude(): EtfAskData {
+        _etfProgress.value = "Updating your holdings' prices…"
+        val held = heldSymbols().toList()
+        val quotesOk = if (held.isEmpty()) true else {
+            val fetched = withContext(Dispatchers.IO) {
+                runCatching { MarketData.quotes(held, finnhubKey()) }.getOrDefault(emptyList())
+            }
+            if (fetched.isNotEmpty()) applyFetchedQuotes(fetched)
+            fetched.size * 2 >= held.size
+        }
+        val age = System.currentTimeMillis() - _research.value.etfGenerated
+        val rebuilt = if (_research.value.etfs.isEmpty() || _research.value.etfGenerated <= 0L ||
+            age > ETF_ASK_FRESH_MS
+        ) rebuildEtfsNow() else false
+        _etfProgress.value = "Reading what the funds hold…"
+        val set = _research.value
+        val want = (set.etfs.take(com.tj.portfolio.net.Research.ETF_HOLDINGS_TOP).map { it.symbol } +
+            heldEtfSymbols()).distinct()
+        val fh = if (want.isEmpty()) emptyMap() else fundHoldingsFor(want)
+        return EtfAskData(fh, quotesOk, rebuilt, holdingsOk = want.isEmpty() || fh.size * 5 >= want.size * 4)
+    }
+
+    /** Tj's positions, typed, for the prompt's portfolio section and look-through. */
+    private fun etfPromptPositions(fh: Map<String, FundHoldings>): List<com.tj.portfolio.net.EtfReviewBridge.Position> {
+        val q = _quotes.value
+        return _ui.value.rows.filter { !it.watchOnly }.map { r ->
+            val t = when (q[r.symbol]?.quoteType) {
+                "ETF" -> "ETF"
+                "EQUITY" -> "stock"
+                "CRYPTOCURRENCY" -> "crypto"
+                "MUTUALFUND" -> "mutual fund"
+                else -> if (fh[r.symbol]?.isFund == true || _holdings.value[r.symbol]?.isFund == true) "ETF" else ""
+            }
+            com.tj.portfolio.net.EtfReviewBridge.Position(
+                symbol = r.symbol, name = r.name, type = t, shares = r.shares, price = r.price,
+                value = r.value, avgCost = r.avgCost, unrealizedPl = r.totalPnl,
+                unrealizedPct = r.totalPct, dayPct = r.dayPct
+            )
+        }
+    }
+
+    /** The data bundle both Claude paths send - see [com.tj.portfolio.net.EtfReviewBridge.bundleJson]. */
+    private fun etfReviewBundle(d: EtfAskData): String {
+        val set = _research.value
+        val now = System.currentTimeMillis()
+        // Held ETFs' holdings for the look-through come from the same map the refresh filled,
+        // plus anything the detail screens already hold in memory.
+        val fh = _holdings.value + d.holdings
+        return com.tj.portfolio.net.EtfReviewBridge.bundleJson(
+            positions = etfPromptPositions(fh),
+            totals = runCatching { JSONObject(portfolioJson()).optJSONObject("totals") }.getOrNull(),
+            watchlist = watchedSymbols().toList().sorted(),
+            fundHoldings = fh,
+            set = set,
+            previous = _etfReview.value,
+            refreshNote = com.tj.portfolio.net.EtfReviewBridge.refreshNote(
+                d.quotesOk, d.rebuilt,
+                if (set.etfGenerated > 0) (now - set.etfGenerated) / 60000L else -1L,
+                d.holdingsOk
+            ),
+            now = now
+        )
+    }
+
+    /**
+     * ASK CLAUDE (2026-12-05): refresh everything the prompt carries, then write the
+     * zero-context prompt file and hand it to the share sheet ([deliverPrompt]), exactly like
+     * every other prompt button. On `fgScope` like [loadEtfs]: leaving the app mid-refresh
+     * stops it, and tapping again starts over.
+     */
+    fun askClaudeEtfs(onDone: (PromptOut) -> Unit) {
+        if (!researchCacheReady.isCompleted) {
+            viewModelScope.launch { researchCacheReady.await(); askClaudeEtfs(onDone) }
+            return
+        }
+        if (_researchBusy.value.isNotEmpty()) {
+            onDone(PromptOut("Research is busy with another update - try again when it finishes.", null))
+            return
+        }
+        etfJob?.cancel()
+        etfJob = fgScope.launch {
+            _researchBusy.value = BUSY_ETF_ASK
+            _researchError.value = null
+            try {
+                val d = refreshForEtfClaude()
+                if (_research.value.etfs.isEmpty()) {
+                    onDone(PromptOut("The ETF list could not be built just now, so there is nothing to " +
+                        "send Claude yet. Try again in a few minutes.", null))
+                    return@launch
+                }
+                _etfProgress.value = "Writing the prompt file…"
+                val body = withContext(Dispatchers.Default) {
+                    com.tj.portfolio.net.EtfReviewBridge.prompt(etfReviewBundle(d))
+                }
+                val out = withContext(Dispatchers.IO) {
+                    runCatching { deliverPrompt(com.tj.portfolio.net.EtfReviewBridge.PROMPT_FILE, body) }
+                        .getOrElse { PromptOut("Couldn't build the prompt file: ${it.message}", null) }
+                }
+                onDone(out)
+            } finally {
+                _researchBusy.value = ""
+                _etfProgress.value = ""
+                syncManualIndicator()
+            }
+        }
+    }
+
+    /** The API-key path: the same refresh, the same question and the same parser, no file round trip. */
+    fun reviewEtfsWithApi() {
+        val key = claudeKey()
+        if (key.isBlank()) {
+            _researchError.value = "Add your Claude API key in Settings, or use Ask Claude - the " +
+                "file round trip through the Claude app gives the same review."
+            return
+        }
+        if (_researchBusy.value.isNotEmpty()) { toastResearchBusy(); return }
+        etfJob?.cancel()
+        etfJob = fgScope.launch {
+            _researchBusy.value = BUSY_ETF_ASK
+            _researchError.value = null
+            try {
+                val d = refreshForEtfClaude()
+                if (_research.value.etfs.isEmpty()) {
+                    _researchError.value = "The ETF list could not be built just now - try again in a few minutes."
+                    return@launch
+                }
+                _etfProgress.value = "Claude is researching the list…"
+                val bundle = withContext(Dispatchers.Default) { etfReviewBundle(d) }
+                val chosen = ensureModel()
+                suspend fun ask(model: String) = withContext(Dispatchers.IO) {
+                    runCatching { Claude.etfReview(key, model, bundle, webSearch()) }
+                        .getOrElse {
+                            if (it is kotlinx.coroutines.CancellationException) throw it
+                            com.tj.portfolio.net.EtfReviewBridge.Parsed(error = it.message ?: "Request failed")
+                        }
+                }
+                var out = ask(chosen)
+                if (out.error?.contains("404") == true) {
+                    val list = withContext(Dispatchers.IO) {
+                        runCatching { Claude.models(key) }.getOrDefault(emptyList())
+                    }
+                    if (list.isNotEmpty()) {
+                        val fresh = Claude.preferredModel(list)
+                        db.set(Keys.CLAUDE_MODEL, fresh)
+                        _models.value = list
+                        out = ask(fresh)
+                    }
+                }
+                toast(applyEtfReview(out))
+            } finally {
+                _researchBusy.value = ""
+                _etfProgress.value = ""
+                syncManualIndicator()
+            }
+        }
+    }
+
+    /** An ETF review file picked on the ETF tab (or routed here by content from another picker). */
+    fun importEtfReview(text: String): String {
+        val parsed = runCatching { com.tj.portfolio.net.EtfReviewBridge.parse(text) }
+            .getOrElse { return "Couldn't read that file: ${it.message}" }
+        return applyEtfReview(parsed)
+    }
+
+    /**
+     * "REFRESH THE ETF SECTION ACCORDING TO CLAUDE'S REVIEW" (Tj, 2026-12-05): store it, switch
+     * the tab to Claude's ranking, and fetch and score any fund Claude named that the app has
+     * no numbers for - so every pick on the list shows the app's figures beside Claude's case.
+     */
+    private fun applyEtfReview(parsed: com.tj.portfolio.net.EtfReviewBridge.Parsed): String {
+        val rv = parsed.review ?: run {
+            val msg = parsed.error ?: "Nothing usable in that file"
+            _researchError.value = msg
+            return msg
+        }
+        _etfReview.value = rv
+        db.set(Keys.ETF_REVIEW, rv.toJson().toString())
+        setEtfView(ETF_VIEW_CLAUDE)
+        _researchError.value = null
+        val known = (_research.value.etfs + _research.value.etfOthers).map { it.symbol }.toSet()
+        val missing = rv.symbols.filter { it !in known }
+        if (missing.isNotEmpty()) scoreEtfExtras(missing)
+        return "Claude's ETF review imported - ${rv.picks.size} ranked" +
+            (if (rv.avoid.isNotEmpty()) ", ${rv.avoid.size} to avoid" else "") +
+            (if (missing.isNotEmpty()) "; scoring ${missing.size} fund${if (missing.size == 1) "" else "s"} the app had not ranked" else "") +
+            (if (rv.dropped.isNotEmpty()) " (${rv.dropped.size} dropped: ${rv.dropped.take(3).joinToString(", ")})" else "")
+    }
+
+    /**
+     * Score funds Claude named that the app's ranking does not hold, by the same arithmetic,
+     * into [com.tj.portfolio.data.ResearchSet.etfOthers]. A few requests (one quote, one or two
+     * history batches, their holdings) rather than a whole rebuild; the next rebuild includes
+     * them anyway, as extras.
+     */
+    private fun scoreEtfExtras(symbols: List<String>) {
+        fgScope.launch {
+            val rows = withContext(Dispatchers.IO) {
+                runCatching {
+                    com.tj.portfolio.net.Research.scoreEtfs(symbols, holdingsOf = { fundHoldingsFor(it) })
+                }.getOrElse {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    emptyList()
+                }
+            }
+            if (rows.isEmpty()) return@launch
+            val cur = _research.value
+            val inTop = cur.etfs.mapTo(HashSet()) { it.symbol }
+            val add = rows.filter { it.symbol !in inTop }
+            val addSyms = add.mapTo(HashSet()) { it.symbol }
+            cacheResearch(cur.copy(
+                etfOthers = (cur.etfOthers.filter { it.symbol !in addSyms } + add)
+                    .sortedByDescending { it.score }
+            ))
+        }
+    }
+
     fun researchStale(): Boolean {
         val s = _research.value
         // A CLAUDE ANSWER COUNTS AS A REFRESH (full test 2026-09-23, U-1/D-1). An import never
@@ -8701,6 +8981,15 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * already follows for a Research reply picked from the Advice tab by mistake.
      */
     fun importResearchFile(text: String): String {
+        // Claude's ETF review, picked from any Research tab's chooser (2026-12-05) - it opens
+        // the ETF tab, which is the only place it is drawn.
+        if (com.tj.portfolio.net.EtfReviewBridge.looksLikeEtfReview(text)) {
+            val msg = importEtfReview(text)
+            if (_etfReview.value != null && _researchError.value == null) {
+                jumpToResearchSection(com.tj.portfolio.data.ResearchSet.SECTION_ETF)
+            }
+            return msg
+        }
         // An engine-tuning answer picked from this screen's file chooser (2026-09-24c).
         if (com.tj.portfolio.net.EngineTuning.looksLikeTuning(text)) return importEngineTuning(text)
         if (com.tj.portfolio.net.DayTradingBridge.looksLikeDayTrading(text)) {
