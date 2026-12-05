@@ -224,7 +224,7 @@ class EtfEngine1205Test {
         // Both cheap, huge and liquid. The T-bill fund pays exactly what T-bills pay.
         val tbills = EtfHistory.Cash.of(series("^IRX", fiveAndAHalfYears) { _, _ -> 4.5 })
         val bill = EtfScore.deep(fund("BILL", five = 4.5, three = 4.5),
-            EtfHistory.stats(wiggle(4.5, 0.0005), 4.5 * 0.0, tbills), null)
+            EtfHistory.stats(wiggle(4.5, 0.0005), 0.0, tbills), null)
         val equity = EtfScore.deep(fund("EQTY", five = 13.0, three = 13.0),
             EtfHistory.stats(wiggle(13.0, 0.03), 0.0, tbills), null)
         assertTrue("equity ${equity.score} vs T-bills ${bill.score}", equity.score >= bill.score + 15)
@@ -254,7 +254,7 @@ class EtfEngine1205Test {
     @Test fun `strong holdings earn the holdings part, and only when they were read`() {
         val st = EtfHistory.stats(wiggle(11.0, 0.02), 0.0, EtfHistory.Cash.of(null))
         val strong = EtfHoldingsBrief(
-            top = listOf(FundHolding("AAPL", "Apple", 0.07)), topPct = 0.25,
+            top = listOf(FundHolding("AAPL", "Apple", 0.07)), topPct = 0.20,
             topSector = "Technology", topSectorPct = 0.30, stockPct = 0.99,
             buyRatedPct = 0.85, above200Pct = 0.90
         )
@@ -263,7 +263,7 @@ class EtfEngine1205Test {
         assertTrue(withH.pillars.holdingsChecked)
         assertEquals("diversified, Buy-rated, in uptrends: full marks",
             EtfPillars.MAX_HOLDINGS, withH.pillars.holdings, 0.01)
-        assertEquals(without.score + 8, withH.score.toDouble(), 1.0)
+        assertEquals((without.score + 8).toDouble(), withH.score.toDouble(), 1.0)
     }
 
     @Test fun `a Treasury fund's holdings count as investment grade`() {
