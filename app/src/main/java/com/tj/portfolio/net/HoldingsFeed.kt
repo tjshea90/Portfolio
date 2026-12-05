@@ -35,8 +35,14 @@ object HoldingsFeed {
      * rather than guessed from the ticker. `fundProfile` carries the category and the
      * expense ratio, which are the two things anyone asks about a fund straight after
      * "what's in it".
+     *
+     * `fundPerformance` (2026-12-05b) carries Morningstar's trailing total returns - the only
+     * keyless source of a correct three- and five-year ANNUALISED return, since the screens'
+     * `annualReturnNavY3`/`Y5` are calendar years. Same request, no extra call. Checked live:
+     * a stock (AAPL) or a coin (BTC-USD) asked for it answers 200 with the module simply
+     * absent, so it costs the holdings of an ordinary share nothing.
      */
-    private const val MODULES = "topHoldings,fundProfile,quoteType"
+    private const val MODULES = "topHoldings,fundProfile,quoteType,fundPerformance"
 
     /**
      * A reduced set to retry with if the full one is rejected.
@@ -58,6 +64,7 @@ object HoldingsFeed {
         val quoteType = qt?.optString("quoteType").orEmpty().uppercase()
         val top = res.optJSONObject("topHoldings")
         val profile = res.optJSONObject("fundProfile")
+        val trailing = trailing(res.optJSONObject("fundPerformance"))
 
         val holdings = ArrayList<FundHolding>()
         top?.optJSONArray("holdings")?.let { arr ->
@@ -143,9 +150,41 @@ object HoldingsFeed {
             otherPct = (num(top, "otherPosition") ?: 0.0) +
                 (num(top, "preferredPosition") ?: 0.0) +
                 (num(top, "convertiblePosition") ?: 0.0),
-            fetched = System.currentTimeMillis()
+            fetched = System.currentTimeMillis(),
+            return1yPct = trailing.r1,
+            return3yPct = trailing.r3,
+            return5yPct = trailing.r5,
+            returnsAsOf = trailing.asOf
         )
     }
+
+    /** Morningstar's trailing returns as [parse] stores them: percent, plus the as-of day. */
+    internal data class Trailing(val r1: Double?, val r3: Double?, val r5: Double?, val asOf: String)
+
+    /**
+     * `fundPerformance.trailingReturns` - fractions (`0.186` = 18.6%), the 3y and 5y figures
+     * already annualised, `asOfDate` as `{"raw": <epoch s>, "fmt": "2026-12-03"}`. The NAV
+     * block (`trailingReturnsNav`) fills any horizon the market-price block left out. A value
+     * outside +-100%/yr is a unit or data error, not a return, and is dropped.
+     */
+    internal fun trailing(fp: JSONObject?): Trailing {
+        if (fp == null) return Trailing(null, null, null, "")
+        val mkt = fp.optJSONObject("trailingReturns")
+        val nav = fp.optJSONObject("trailingReturnsNav")
+        fun pct(key: String): Double? =
+            (num(mkt, key) ?: num(nav, key))?.times(100.0)?.takeIf { it.isFinite() && it > -100.0 && it < 100.0 }
+        val asOfObj = mkt?.opt("asOfDate")
+        val asOf = when (asOfObj) {
+            is JSONObject -> asOfObj.optString("fmt").takeIf { it.isNotBlank() && it != "null" }
+                ?: asOfObj.optLong("raw", 0L).takeIf { it > 0L }?.let { day(it) }
+            is Number -> asOfObj.toLong().takeIf { it > 0L }?.let { day(it) }
+            else -> null
+        }.orEmpty()
+        return Trailing(pct("oneYear"), pct("threeYear"), pct("fiveYear"), asOf)
+    }
+
+    private fun day(epochSec: Long): String =
+        java.time.Instant.ofEpochSecond(epochSec).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
 
     /** `consumer_cyclical` -> `Consumer cyclical`. */
     internal fun prettySector(key: String): String =

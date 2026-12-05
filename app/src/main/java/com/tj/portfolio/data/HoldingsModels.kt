@@ -55,9 +55,24 @@ data class FundHoldings(
      * (2026-12-05); -1.0 when the fund publishes no ratings (every equity fund). Read for the
      * ETF ranking's holdings term: a Treasury fund and a junk fund are both "bonds".
      */
-    val investmentGradePct: Double = -1.0
+    val investmentGradePct: Double = -1.0,
+    /**
+     * Morningstar's TRAILING TOTAL RETURNS, percent - one year, and three and five years
+     * ANNUALISED - from `fundPerformance.trailingReturns` (2026-12-05b), the figures a fund
+     * page or an advisor quotes. Null when not published (every stock, a fund too young for
+     * the horizon) or when the row was cached before they were asked for. These replace the
+     * screens' `annualReturnNavY3`/`Y5`, which turned out to be single calendar years.
+     */
+    val return1yPct: Double? = null,
+    val return3yPct: Double? = null,
+    val return5yPct: Double? = null,
+    /** The day those returns run to, "2026-12-03"; blank when unknown. */
+    val returnsAsOf: String = ""
 ) {
     val isEmpty: Boolean get() = holdings.isEmpty() && sectors.isEmpty() && !hasAssetMix
+
+    /** True when Morningstar's 3y or 5y trailing return came back. */
+    val hasTrailingReturns: Boolean get() = return3yPct != null || return5yPct != null
 
     val hasAssetMix: Boolean
         get() = stockPct > 0.0 || bondPct > 0.0 || cashPct > 0.0 || otherPct > 0.0
@@ -106,6 +121,10 @@ object HoldingsJson {
         put("cash", h.cashPct); put("other", h.otherPct)
         put("fetched", h.fetched)
         if (h.investmentGradePct >= 0.0) put("ig", h.investmentGradePct)
+        h.return1yPct?.let { put("r1", it) }
+        h.return3yPct?.let { put("r3", it) }
+        h.return5yPct?.let { put("r5", it) }
+        if (h.returnsAsOf.isNotBlank()) put("rAsOf", h.returnsAsOf)
     }.toString()
 
     /** Total: an unreadable row degrades to "fetch it again", never to an exception. */
@@ -130,6 +149,8 @@ object HoldingsJson {
             }
         }
         fun d(k: String) = o.optDouble(k, 0.0).let { if (it.isFinite()) it else 0.0 }
+        fun n(k: String): Double? =
+            if (!o.has(k) || o.isNull(k)) null else o.optDouble(k, Double.NaN).takeIf { it.isFinite() }
         FundHoldings(
             symbol = o.optString("symbol").uppercase(),
             isFund = o.optBoolean("isFund", false),
@@ -142,7 +163,11 @@ object HoldingsJson {
             stockPct = d("stock"), bondPct = d("bond"),
             cashPct = d("cash"), otherPct = d("other"),
             fetched = o.optLong("fetched", 0L),
-            investmentGradePct = o.optDouble("ig", -1.0).let { if (it.isFinite()) it else -1.0 }
+            investmentGradePct = o.optDouble("ig", -1.0).let { if (it.isFinite()) it else -1.0 },
+            return1yPct = n("r1"),
+            return3yPct = n("r3"),
+            return5yPct = n("r5"),
+            returnsAsOf = o.optString("rAsOf").let { if (it == "null") "" else it }
         )
     }.getOrNull()
 }
