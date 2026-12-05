@@ -754,10 +754,11 @@ fun ResearchScreen(
                         Text(
                             when (section) {
                                 Section.ETFS ->
-                                    "About 850 funds screened on this phone from free feeds and " +
-                                        "scored here - not recommendations. Yahoo's fund screens " +
-                                        "do not cover every US ETF, so ask Claude below: it can " +
-                                        "search the web and add the funds this list cannot see."
+                                    "About 850 funds screened on this phone from free feeds, and " +
+                                        "the best of them read in depth - five years of weekly " +
+                                        "prices and what they hold. Scored here, not " +
+                                        "recommendations. Ask Claude at the top for a researched " +
+                                        "list that weighs today's news and your portfolio."
                                 Section.DAY_TRADING ->
                                     "Screened on this phone from the same free feeds, right " +
                                         "now - not a prediction of what rises next, and not " +
@@ -773,7 +774,24 @@ fun ResearchScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(12.dp))
-                        Button(
+                        if (section == Section.ETFS) {
+                            // THE API-KEY ROUTE TO THE SAME REVIEW (2026-12-05): the same refresh,
+                            // the same question and the same parser as Ask Claude at the top,
+                            // with no file round trip. The generic "Explain with Claude" no
+                            // longer appears here - the ETF list has its own, fuller question.
+                            OutlinedButton(
+                                onClick = { vm.reviewEtfsWithApi() },
+                                enabled = busy.isEmpty(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Review with your API key instead") }
+                            Text(
+                                "Same review as Ask Claude, through the Claude API key in " +
+                                    "Settings - no Claude app needed. Web search follows the " +
+                                    "setting there.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else Button(
                             onClick = {
                                 if (section == Section.DAY_TRADING) vm.explainDayTrading()
                                 else vm.explainResearch()
@@ -790,8 +808,9 @@ fun ResearchScreen(
 
                         // Day Trading draws these two at the TOP of its list instead (see the
                         // "blurb" item) - drawing them here as well would be two copies of the
-                        // same buttons on one screen.
-                        if (section != Section.DAY_TRADING) {
+                        // same buttons on one screen. So does the ETF tab, as Ask Claude /
+                        // Import review (2026-12-05).
+                        if (section != Section.DAY_TRADING && section != Section.ETFS) {
                             SectionHeader("No API key? Use the Claude app")
                             ClaudeAppButtons(
                                 onMakePrompt = { vm.writeResearchPrompt(sharePrompt) },
@@ -806,7 +825,8 @@ fun ResearchScreen(
                         if (howTo) {
                             StatCard {
                                 Text(
-                                    if (section == Section.DAY_TRADING)
+                                    if (section == Section.ETFS) ETF_HOW_TO
+                                    else if (section == Section.DAY_TRADING)
                                         "The prompt file carries every row on this screen - " +
                                             "the price, the app's own score and reasons, and " +
                                             "the entry/stop/target it computed - so Claude " +
@@ -876,7 +896,13 @@ fun ResearchScreen(
                             )
                         }
 
-                        val explainedAt = if (section == Section.DAY_TRADING) set.dtExplained else set.explained
+                        // The stock lists' explain stamp and notes - not the ETF tab's, whose
+                        // review carries its own age and notes in its header (2026-12-05).
+                        val explainedAt = when (section) {
+                            Section.DAY_TRADING -> set.dtExplained
+                            Section.ETFS -> 0L
+                            else -> set.explained
+                        }
                         val explainedVia = if (section == Section.DAY_TRADING) set.dtExplainedBy else set.explainedBy
                         if (explainedAt > 0) {
                             Spacer(Modifier.height(8.dp))
@@ -886,7 +912,11 @@ fun ResearchScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        val claudeNotes = if (section == Section.DAY_TRADING) set.dtNotes else set.notes
+                        val claudeNotes = when (section) {
+                            Section.DAY_TRADING -> set.dtNotes
+                            Section.ETFS -> ""
+                            else -> set.notes
+                        }
                         if (claudeNotes.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
                             StatCard {
@@ -1853,6 +1883,25 @@ private fun ClaudeAppButtons(
         ) { Text("Import answer") }
     }
 }
+
+/** The ETF tab's "How does this work?" (2026-12-05) - the round trip, step by step. */
+private val ETF_HOW_TO =
+    "Ask Claude first updates everything the file carries - your holdings' prices, this " +
+        "ranking (unless it is under twenty minutes old) and what the top funds and your own " +
+        "ETFs hold - then opens the share menu. Pick Claude to start a new chat with the file; " +
+        "it explains the job itself, so you do not need to type anything. The file carries " +
+        "your positions and what they add up to, the stocks your funds hold, every fund on this " +
+        "list with its measured record, and Claude's last review if there was one. Claude is " +
+        "asked to research online - prices, holdings, news, analyst views - and to hand back a " +
+        "file called " + com.tj.portfolio.net.EtfReviewBridge.ANSWER_FILE + ". Tap that file " +
+        "in the chat, then Share and pick Portfolio, and this tab switches to Claude's list. If " +
+        "Claude only replies in the chat, share the reply text to Portfolio the same way, or " +
+        "save it and use Import review. A copy of the prompt is also saved as " +
+        "Downloads/Portfolio/" + com.tj.portfolio.net.EtfReviewBridge.PROMPT_FILE + ".\n\n" +
+        "Claude's list and the app's ranking are kept apart: switch between them at the top. " +
+        "Every fund Claude names is scored by the app too, so its card shows both Claude's case " +
+        "and the app's own numbers. The funds Claude picks stay in the app's ranking when it " +
+        "rebuilds itself."
 
 /**
  * ", TODAY" / ", YESTERDAY" / ", 3 DAYS AGO" after a Claude label - by calendar day in New York,
