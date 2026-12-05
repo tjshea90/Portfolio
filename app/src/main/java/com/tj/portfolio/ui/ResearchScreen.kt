@@ -98,12 +98,14 @@ private enum class Section(
      */
     ETFS(
         ResearchSet.SECTION_ETF, "ETFs",
-        "Funds ranked on five- and three-year annualised returns, weighted above anything " +
-            "recent, then expense ratio, fund size, dollar volume, how long it has existed " +
-            "and its trend. Leveraged and inverse funds are left out, and only the " +
-            "best-scoring fund of each exposure appears - the others are named on its card. " +
-            "What this cannot see is what a fund actually holds or how closely it tracks its " +
-            "index, so read the fund page before you buy."
+        // REWRITTEN 2026-12-05 with the ranking it describes: what a buy-and-hold investor
+        // keeps, measured from five years of weekly prices and the fund's own holdings, not
+        // just the screen's published returns. See audits/2026-12-05/DESIGN.md.
+        "Funds ranked for buying today and holding: five years of total return, how often a " +
+            "one-year hold made money and beat cash, momentum, return for the risk taken, " +
+            "cost, size and trading, and the strength of what the fund holds. Leveraged and " +
+            "inverse funds are left out, and only the best-scoring fund of each exposure " +
+            "appears - the others are named on its card. Past returns do not promise future ones."
     ),
     /**
      * DAY TRADING (Round 67) - today's stocks OBJECTIVELY IN PLAY, not a price prediction.
@@ -164,6 +166,10 @@ fun ResearchScreen(
     var howTo by remember { mutableStateOf(false) }
     val dayTradingStats by vm.dayTradingStats.collectAsState()
     val dayTradingStatsLoading by vm.dayTradingStatsLoading.collectAsState()
+    // Claude's ETF review and the ETF passes' progress line (2026-12-05).
+    val etfReview by vm.etfReview.collectAsState()
+    val etfView by vm.etfView.collectAsState()
+    val etfProgress by vm.etfProgress.collectAsState()
     // The learning loop (2026-09-24c).
     val engine by vm.engine.collectAsState()
     val engineReview by vm.engineReview.collectAsState()
@@ -191,6 +197,26 @@ fun ResearchScreen(
             vm.toast(if (text == null) "Couldn't read that file" else vm.importResearchFile(text))
         }
     }
+
+    // THE ETF TAB'S OWN PICKER (2026-12-05): its errors talk about ETF reviews - a research or
+    // day-trading answer picked here by mistake is named as the wrong file, not half-applied.
+    val etfPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.readPickedFile(uri) { text ->
+            vm.toast(if (text == null) "Couldn't read that file" else vm.importEtfReview(text))
+        }
+    }
+    // At the SCREEN level, like the engine confirmations below (UI-24).
+    var confirmRemoveReview by rememberSaveable { mutableStateOf(false) }
+    if (confirmRemoveReview) ConfirmDialog(
+        title = "Remove Claude's ETF review?",
+        message = "The ETF tab goes back to the app's own ranking. Ask Claude again any time " +
+            "for a new review.",
+        confirmText = "Remove",
+        onDismiss = { confirmRemoveReview = false },
+        onConfirm = { confirmRemoveReview = false; vm.removeEtfReview() }
+    )
 
     // Both prompt buttons finish in the share sheet - see [launchPromptShare].
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -316,6 +342,24 @@ fun ResearchScreen(
     val watched = remember(set.generated, set.etfGenerated, set.explained) {
         vm.watchedSymbols() + vm.heldSymbols()
     }
+    // WHAT TJ OWNS, apart from what he watches (2026-12-05) - the ETF cards say OWNED, and name
+    // the stocks he already holds directly inside a fund. Keyed like `watched`, plus the review.
+    val held = remember(set.generated, set.etfGenerated, set.explained, etfReview) { vm.heldSymbols() }
+    // CLAUDE'S LIST OR THE APP'S - only on the ETF tab, only while a review exists.
+    val review = etfReview
+    val claudeView = section == Section.ETFS && review != null && etfView == ETF_VIEW_CLAUDE
+    // The app's row for every fund it scored - top forty first, so a symbol in both keeps its
+    // top-forty row - and each top-forty fund's place, for Claude's pick cards.
+    val etfRowBySymbol = remember(set.etfs, set.etfOthers) {
+        LinkedHashMap<String, ResearchRow>().apply {
+            set.etfOthers.forEach { put(it.symbol, it) }
+            set.etfs.forEach { put(it.symbol, it) }
+        }
+    }
+    val etfAppRank = remember(set.etfs) {
+        set.etfs.distinctBy { it.symbol }.withIndex().associate { it.value.symbol to it.index + 1 }
+    }
+    val claudeSymbols = remember(review) { review?.symbols?.toSet().orEmpty() }
     // ---- DE-DUPLICATED ONCE, HERE, SO EVERY COUNT ON THE SCREEN AGREES.
     //
     // It used to happen inside `items(...)`, which meant the tab badge, the "Load N more
@@ -377,7 +421,10 @@ fun ResearchScreen(
             Text(
                 when (busy) {
                     BUSY_BUILDING -> "Scanning the market..."
-                    BUSY_ETFS -> "Screening funds..."
+                    // The ETF passes report their stage (2026-12-05) - a rebuild now reads five
+                    // years of prices and the holdings of the best funds, and takes a while.
+                    BUSY_ETFS -> etfProgress.ifBlank { "Screening funds..." }
+                    BUSY_ETF_ASK -> etfProgress.ifBlank { "Updating for Claude..." }
                     BUSY_DETAIL -> "Analyst data..."
                     BUSY_EXPLAINING -> "Claude is reading..."
                     else -> {
