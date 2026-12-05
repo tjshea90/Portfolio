@@ -1568,7 +1568,9 @@ private fun androidx.compose.foundation.layout.RowScope.FactCell(
             // #16C784 on white is 2.20:1. See the note on `signColor`.
             color = when {
                 !signed || value == DASH -> MaterialTheme.colorScheme.onSurface
-                value.startsWith("-") -> redText
+                // Past an estimate's "≈" (2026-12-05b): "≈-3.25%" is a loss, and testing the
+                // first character alone drew it green.
+                value.removePrefix("≈").startsWith("-") -> redText
                 else -> greenText
             },
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
