@@ -167,15 +167,18 @@ $bundle
                             if (e.yieldPct != 0.0) put("yieldPct", round2(e.yieldPct))
                             if (e.ytdReturnPct != 0.0) put("ytdReturnPct", round2(e.ytdReturnPct))
                             // NAMED FOR WHAT IT IS: a price change, where the neighbouring
-                            // three- and five-year figures are NAV total returns. Handing a
+                            // three- and five-year figures are total returns. Handing a
                             // model "oneYearPct" beside "threeYearAnnualisedPct" invited it to
                             // compare them (Round 66 audit, E5).
                             if (e.oneYearPct != 0.0)
                                 put("oneYearPriceChangePct", round2(e.oneYearPct))
+                            // Trailing, per year, dividends included - and where they came
+                            // from (2026-12-05b: these keys once carried calendar-year returns).
                             if (e.threeYearAnnualPct != 0.0)
-                                put("threeYearAnnualisedPct", round2(e.threeYearAnnualPct))
+                                put("trailing3yAnnualisedTotalReturnPct", round2(e.threeYearAnnualPct))
                             if (e.fiveYearAnnualPct != 0.0)
-                                put("fiveYearAnnualisedPct", round2(e.fiveYearAnnualPct))
+                                put("trailing5yAnnualisedTotalReturnPct", round2(e.fiveYearAnnualPct))
+                            EtfReviewBridge.returnsSource(e)?.let { put("trailingReturnsSource", it) }
                             if (e.dollarVolume > 0) put("avgDailyDollarVolume", e.dollarVolume)
                             if (e.inceptionMs > 0) put("firstTraded", Fmt.day(e.inceptionMs))
                         })

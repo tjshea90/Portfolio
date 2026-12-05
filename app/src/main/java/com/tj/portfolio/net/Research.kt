@@ -616,8 +616,10 @@ object Research {
             "how often a year's hold made money and beat T-bills (the 13-week T-bill rate is " +
             "\"cash\") - plus momentum, volatility and its worst fall. Spark prices carry no " +
             "dividends, so those figures add the fund's current yield: right on average, " +
-            "wrong in years its payout changed, and marked estimated where they replace a " +
-            "published return. For the top 25, what the fund holds (Yahoo's top ten, sectors " +
+            "wrong in years its payout changed. Three- and five-year returns are TRAILING " +
+            "and per year, dividends included - Morningstar's published figures for the top " +
+            "25 and your own funds, otherwise estimated from the same prices plus the current " +
+            "yield (marked ≈). For the top 25, what the fund holds (Yahoo's top ten, sectors " +
             "and credit ratings) and what analysts think of those holdings. Scores are " +
             "computed on the phone: long-run return 20, one-year-hold consistency 20, " +
             "momentum 18, risk-adjusted return 8, cost 14, fund quality 12, holdings 8. " +
