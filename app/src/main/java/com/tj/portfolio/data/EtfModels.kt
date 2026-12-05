@@ -52,9 +52,17 @@ data class EtfRow(
     /** Trailing three-month total return, percent. */
     val threeMonthPct: Double = 0.0,
     val oneYearPct: Double = 0.0,
-    /** ANNUALISED NAV return over three years, percent - not the cumulative figure. */
+    /**
+     * TRAILING three- and five-year total returns, ANNUALISED, percent - not cumulative, and
+     * not a calendar year. Filled only from Morningstar's published trailing returns
+     * ([com.tj.portfolio.data.FundHoldings.return3yPct], 2026-12-05b); 0.0 = none, and the
+     * ranking then uses the fund's own price record ([EtfStats.cagr3Pct]). The screens'
+     * `annualReturnNavY3`/`Y5` used to land here and were calendar 2023 and 2021.
+     */
     val threeYearAnnualPct: Double = 0.0,
     val fiveYearAnnualPct: Double = 0.0,
+    /** The day [threeYearAnnualPct]/[fiveYearAnnualPct] run to ("2026-12-03"); blank = none. */
+    val returnsAsOf: String = "",
     val avgVolume3M: Double = 0.0,
     val fiftyDayAvg: Double = 0.0,
     val twoHundredDayAvg: Double = 0.0,
@@ -137,6 +145,7 @@ data class EtfRow(
         else other.threeYearAnnualPct,
         fiveYearAnnualPct = if (fiveYearAnnualPct != 0.0) fiveYearAnnualPct
         else other.fiveYearAnnualPct,
+        returnsAsOf = returnsAsOf.ifBlank { other.returnsAsOf },
         avgVolume3M = if (avgVolume3M > 0) avgVolume3M else other.avgVolume3M,
         fiftyDayAvg = if (fiftyDayAvg > 0) fiftyDayAvg else other.fiftyDayAvg,
         twoHundredDayAvg = if (twoHundredDayAvg > 0) twoHundredDayAvg else other.twoHundredDayAvg,
@@ -191,8 +200,17 @@ data class EtfFacts(
     val holdings: EtfHoldingsBrief? = null,
     /** The app's one-line read of the fund ("Cheap, steady, in an uptrend"). */
     val read: String = "",
-    /** True when the 3y/5y figures were computed from prices + yield, not published NAV. */
-    val returnsEstimated: Boolean = false
+    /**
+     * True when a 3y/5y figure was computed from the fund's prices + yield rather than read
+     * from Morningstar's published trailing returns.
+     */
+    val returnsEstimated: Boolean = false,
+    /**
+     * The day the PUBLISHED 3y/5y figures run to ("2026-12-03"), blank when neither came from
+     * Morningstar (2026-12-05b). With [returnsEstimated] it tells the card and the prompt
+     * which of the two numbers is which.
+     */
+    val returnsAsOf: String = ""
 ) {
     val isEmpty: Boolean
         get() = expenseRatio < 0.0 && netAssets <= 0.0 && oneYearPct == 0.0 &&
@@ -217,6 +235,7 @@ data class EtfFacts(
         holdings?.let { put("holdings", it.toJson()) }
         if (read.isNotBlank()) put("read", read)
         if (returnsEstimated) put("est", true)
+        if (returnsAsOf.isNotBlank()) put("rAsOf", returnsAsOf)
     }
 
     companion object {
@@ -246,7 +265,8 @@ data class EtfFacts(
                 pillars = EtfPillars.fromJson(o.optJSONObject("pillars")),
                 holdings = EtfHoldingsBrief.fromJson(o.optJSONObject("holdings")),
                 read = o.optString("read").let { if (it == "null") "" else it },
-                returnsEstimated = o.optBoolean("est", false)
+                returnsEstimated = o.optBoolean("est", false),
+                returnsAsOf = o.optString("rAsOf").let { if (it == "null") "" else it }
             )
             return if (f.isEmpty && f.dollarVolume <= 0.0 && f.inceptionMs <= 0L) null else f
         }
