@@ -13,7 +13,7 @@ Design notes: audits/2026-12-05/DESIGN.md (written before code). Scope: ONLY Res
 - [x] X3 "Ask Claude" button: FIRST refresh all data the prompt needs, THEN write a self-contained prompt file (zero-context explanation, task, deep-research permission, ETF prices/holdings/metrics, Tj's holdings/portfolio, exact import-file format) and share it — DONE: EtfReviewBridge.prompt + vm.askClaudeEtfs (refreshForEtfClaude). Tested: EtfReviewBridge1205Test
 - [x] X4 Import button: read Claude's finished review file (validate, versioned schema), store it, and refresh the ETF list from it (Claude rank + reasoning/explanation shown; revert to app ranking) — DONE: EtfReviewBridge.parse, Kind.ETF_REVIEW routing, Keys.ETF_REVIEW, Claude's list / App's ranking switch, scoreEtfExtras. Tested: EtfReviewBridge1205Test, EtfReviewUi1205Test
 - [x] X5 Unit tests (ranking engine, prompt builder, import parser/validator, round-trip), full suite green — DONE: EtfEngine1205Test, EtfReviewBridge1205Test, EtfReviewUi1205Test (+ EtfTest/ResearchTest updated); full suite 1695/0 failed. Light test pass fixed: API review on viewModelScope, scoreEtfExtras off the dead fgScope, mid-build import self-heal, Advice-picker import opens Research, copy
-- [ ] X6 Light/full test pass per CLAUDE.md as appropriate; ckpt; ship per auto-ship rule; post Release link
+- [x] X6 Light/full test pass per CLAUDE.md as appropriate; ckpt; ship per auto-ship rule; post Release link — DONE: light test pass; shipped v9.0 (code 109), GitHub run 47557529667 green, Release https://github.com/tjshea90/Portfolio/releases/tag/v9.0
 
 ## Tj's request, 2026-11-20 (his own words) — lightest refresh + stock-page refresh is stock-only
 
