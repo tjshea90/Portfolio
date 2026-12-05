@@ -1,7 +1,11 @@
 package com.tj.portfolio.net
 
+import com.tj.portfolio.data.EtfHoldingsBrief
+import com.tj.portfolio.data.EtfPillars
 import com.tj.portfolio.data.EtfRow
+import com.tj.portfolio.data.EtfStats
 import com.tj.portfolio.util.Fmt
+import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.max
 
@@ -349,4 +353,330 @@ object EtfScore {
             confidence = if (want <= 0) 0 else (have * 100 / max(1, want)).coerceIn(0, 100)
         )
     }
+
+    // ========================================================================= DEEP (2026-12-05)
+
+    /**
+     * What [deep] returns: the 0-100 score, the evidence behind it, how much of the evidence
+     * was actually available, the seven parts, and a one-line read of the fund.
+     */
+    data class Deep(
+        val score: Int,
+        val reasons: List<String>,
+        val confidence: Int,
+        val pillars: EtfPillars,
+        val read: String,
+        /** The 5y/3y blend the score used, percent a year; null = no long record at all. */
+        val longRunPct: Double?,
+        /** True when part of that blend was computed from prices + yield, not published NAV. */
+        val returnsEstimated: Boolean,
+        /** The 3y/5y figures as used (published, else computed) - 0.0 = none. */
+        val threeYearPct: Double,
+        val fiveYearPct: Double
+    )
+
+    /**
+     * "THE BEST ETF TO BUY TODAY AND HOLD" (2026-12-05), as arithmetic.
+     *
+     * Tj's brief: rank by the strongest chance that buying today and holding is profitable,
+     * using whatever criteria make the strongest case - prior performance, diversification,
+     * types and strength of holdings, trends. [best] above answers a narrower question (a
+     * good fund on paper: cheap, big, a good five-year number) and is kept as the screen
+     * stage. This is the ranking. Seven parts, maxima in [EtfPillars], adding to 100:
+     *
+     *  * **Long-run return (20)** - 0.6 x 5y + 0.4 x 3y annualised total return, 0 at 0%/yr,
+     *    full at 16%/yr. Published NAV figures when the screen carries them, otherwise the
+     *    figure [EtfHistory] computed (flagged estimated).
+     *  * **Consistency (20)** - the question asked, answered from the fund's own record: of
+     *    every week in five years you could have bought it, the share of one-year holds that
+     *    BEAT CASH (10), how bad the worst tenth of those years were (6), and the deepest fall
+     *    (4). "Beat cash", not "made money": a T-bill fund makes money every single year and
+     *    would otherwise top a buy-and-hold list on certainty alone. Needs [EtfStats.MIN_HOLDS].
+     *  * **Momentum and trend (18)** - the 12-1 month return (6) and 6 months (4), the two
+     *    windows with the best-documented persistence; above the 200-day (3) and 50-day (2)
+     *    averages, the 50 above the 200 (1), and within reach of its 52-week high (2).
+     *  * **Risk-adjusted (8)** - return over cash per unit of volatility, a Sharpe ratio on
+     *    the long-run figure. Volatility is floored at 3% so a T-bill fund's tiny wobble
+     *    cannot turn a rounding error into full marks.
+     *  * **Cost (14)** - the one number known in advance; full at 5bp, nothing at 75bp.
+     *  * **Fund quality (12)** - assets (6, closure risk), tradability (4: the better of the
+     *    quoted spread and dollar volume, so a stale after-hours quote cannot sink a fund
+     *    that trades a billion a day), and age (2).
+     *  * **Holdings (8)** - only for funds whose holdings were read. Equity: how concentrated
+     *    the top ten are (3), the biggest sector (1), the share of the top holdings analysts
+     *    rate Buy (2) and trading above their own 200-day (2). Bonds: diversified or
+     *    government-grade (3) and the investment-grade share (5). A single-commodity fund has
+     *    nothing to diversify and earns nothing here.
+     *
+     * MISSING DATA NEVER RAISES A SCORE: an absent input earns 0 for its part, and
+     * [Deep.confidence] says how much was present. Yield is still reported, never scored -
+     * see the file header.
+     */
+    fun deep(r: EtfRow, st: EtfStats?, h: EtfHoldingsBrief?): Deep {
+        val why = ArrayList<String>()
+        var have = 0
+        val want = 5
+
+        // ---- 1. LONG-RUN RETURN
+        val nav5 = r.fiveYearAnnualPct.takeIf { it != 0.0 && it.isFinite() }
+        val nav3 = r.threeYearAnnualPct.takeIf { it != 0.0 && it.isFinite() }
+        val c5 = nav5 ?: st?.cagr5Pct
+        val c3 = nav3 ?: st?.cagr3Pct
+        val estimated = (nav5 == null && c5 != null) || (nav3 == null && c3 != null)
+        val longRun = when {
+            c5 != null && c3 != null -> 0.6 * c5 + 0.4 * c3
+            c5 != null -> c5
+            c3 != null -> c3
+            else -> null
+        }
+        val longRunPts = longRun?.let { ramp(it, 0.0, 16.0, EtfPillars.MAX_LONG_RUN) } ?: 0.0
+        if (longRun != null) have++
+
+        // ---- 2. CONSISTENCY - the one-year-hold record
+        val hold = st?.takeIf { it.hasHoldRecord }
+        val consPts = if (hold == null) 0.0 else
+            ramp(hold.beatCashPct, 45.0, 90.0, 10.0) +
+                ramp(hold.p10Pct, -25.0, 3.0, 6.0) +
+                ramp(hold.maxDrawdownPct, -50.0, -8.0, 4.0)
+        if (hold != null) have++
+
+        // ---- 3. MOMENTUM AND TREND
+        var momPts = 0.0
+        var momHave = false
+        val m12 = st?.mom12Pct ?: r.oneYearPct.takeIf { it != 0.0 && it.isFinite() }
+        if (m12 != null) { momPts += ramp(m12, -10.0, 25.0, 6.0); momHave = true }
+        val m6 = st?.mom6Pct
+        if (m6 != null) {
+            momPts += ramp(m6, -8.0, 15.0, 4.0); momHave = true
+        } else r.threeMonthPct.takeIf { it != 0.0 && it.isFinite() }?.let {
+            // Three months against half the six-month range - the nearest published stand-in.
+            momPts += ramp(it, -4.0, 7.5, 4.0); momHave = true
+        }
+        val above200 = r.price > 0 && r.twoHundredDayAvg > 0 && r.price > r.twoHundredDayAvg
+        val above50 = r.price > 0 && r.fiftyDayAvg > 0 && r.price > r.fiftyDayAvg
+        if (r.price > 0 && r.twoHundredDayAvg > 0) { momHave = true; if (above200) momPts += 3.0 }
+        if (r.price > 0 && r.fiftyDayAvg > 0) { momHave = true; if (above50) momPts += 2.0 }
+        if (r.fiftyDayAvg > 0 && r.twoHundredDayAvg > 0 && r.fiftyDayAvg > r.twoHundredDayAvg) momPts += 1.0
+        val offHigh = if (r.offHighPct >= 0) r.offHighPct else st?.drawdownNowPct?.let { -it }
+        if (offHigh != null) momPts += ramp(-offHigh, -20.0, -2.0, 2.0)
+        if (momHave) have++
+
+        // ---- 4. RISK-ADJUSTED
+        val raPts = if (st != null && st.volPct > 0.0 && longRun != null) {
+            ramp((longRun - st.cashAvgPct) / max(st.volPct, 3.0), 0.0, 1.0, EtfPillars.MAX_RISK_ADJUSTED)
+        } else 0.0
+
+        // ---- 5. COST
+        val costPts = if (r.expenseRatio >= 0.0) {
+            have++
+            ramp(-r.expenseRatio, -0.75, -0.05, EtfPillars.MAX_COST)
+        } else 0.0
+
+        // ---- 6. FUND QUALITY
+        var qualPts = 0.0
+        if (r.netAssets > 0.0) { have++; qualPts += logRamp(r.netAssets, 5e7, 5e10, 6.0) }
+        val spreadPts = if (r.spreadPct >= 0.0) ramp(-r.spreadPct, -0.40, -0.02, 4.0) else 0.0
+        val dollarPts = if (r.dollarVolume > 0.0) logRamp(r.dollarVolume, 1e5, 1e8, 4.0) else 0.0
+        qualPts += max(spreadPts, dollarPts)
+        val age = r.ageYears
+        qualPts += when {
+            age >= 0 -> ramp(age, 1.0, 5.0, 2.0)
+            st != null -> ramp(st.years, 1.0, 5.0, 2.0)   // the record itself proves the age
+            else -> 0.0
+        }
+
+        // ---- 7. HOLDINGS
+        var holdPts = 0.0
+        if (h != null) {
+            when {
+                h.isBondFund -> {
+                    holdPts += if (h.investmentGradePct >= 0.95) 3.0     // same issuer, no credit risk
+                    else if (h.topPct > 0) ramp(-h.topPct, -0.70, -0.20, 3.0) else 0.0
+                    if (h.investmentGradePct >= 0) holdPts += ramp(h.investmentGradePct, 0.3, 0.9, 5.0)
+                }
+                h.isEquityFund -> {
+                    if (h.topPct > 0) holdPts += ramp(-h.topPct, -0.70, -0.20, 3.0)
+                    if (h.topSectorPct > 0) holdPts += ramp(-h.topSectorPct, -0.85, -0.35, 1.0)
+                    if (h.buyRatedPct >= 0) holdPts += ramp(h.buyRatedPct, 0.3, 0.8, 2.0)
+                    if (h.above200Pct >= 0) holdPts += ramp(h.above200Pct, 0.3, 0.8, 2.0)
+                }
+                else -> {}
+            }
+        }
+
+        val pillars = EtfPillars(
+            longRun = longRunPts, consistency = consPts, momentum = momPts.coerceAtMost(EtfPillars.MAX_MOMENTUM),
+            riskAdjusted = raPts, cost = costPts, quality = qualPts.coerceAtMost(EtfPillars.MAX_QUALITY),
+            holdings = holdPts.coerceAtMost(EtfPillars.MAX_HOLDINGS),
+            holdingsChecked = h != null, withHistory = st != null
+        )
+
+        // ---- THE EVIDENCE, most decisive first. The card shows the parts separately; these
+        // lines are what a person reads to agree or disagree with them.
+        if (hold != null) {
+            why.add(
+                "1-year holds, any week of the last ${Fmt.oneDp(hold.years)}y: profitable " +
+                    "${p0(hold.profitablePct)}, beat cash ${p0(hold.beatCashPct)} · median " +
+                    "${sp(hold.medianPct)}, worst tenth ${sp(hold.p10Pct)}"
+            )
+        }
+        run {
+            val parts = ArrayList<String>(4)
+            if (c5 != null) parts.add("${sp(c5)}/yr over 5y")
+            if (c3 != null) parts.add("${sp(c3)}/yr over 3y")
+            if (r.ytdReturnPct != 0.0) parts.add("${sp(r.ytdReturnPct)} YTD")
+            if (parts.isNotEmpty()) why.add(
+                "Returned " + parts.joinToString(", ") +
+                    if (estimated) " (estimated from prices + current yield)" else ""
+            )
+        }
+        run {
+            val parts = ArrayList<String>(4)
+            st?.mom12Pct?.let { parts.add("${sp(it)} over 12-1 months") }
+                ?: r.oneYearPct.takeIf { it != 0.0 }?.let { parts.add("${sp(it)} over 1y in price") }
+            st?.mom6Pct?.let { parts.add("${sp(it)} over 6 months") }
+                ?: r.threeMonthPct.takeIf { it != 0.0 }?.let { parts.add("${sp(it)} over 3 months") }
+            val trend = when {
+                r.twoHundredDayAvg <= 0 || r.fiftyDayAvg <= 0 -> null
+                above50 && above200 -> "above its 50- and 200-day averages"
+                !above50 && !above200 -> "below its 50- and 200-day averages"
+                above200 -> "above its 200-day, below its 50-day"
+                else -> "above its 50-day, below its 200-day"
+            }
+            trend?.let { parts.add(it) }
+            if (parts.isNotEmpty()) why.add("Momentum: " + parts.joinToString(", "))
+        }
+        if (st != null) {
+            why.add(
+                "Volatility ${p1(st.volPct)}/yr · worst fall ${p1(st.maxDrawdownPct)} · " +
+                    if (st.drawdownNowPct > -1.0) "at its high" else "now ${p1(-st.drawdownNowPct)} below its high"
+            )
+        }
+        if (r.expenseRatio >= 0.0) {
+            val perTenK = 10_000.0 * r.expenseRatio / 100.0
+            why.add("Costs ${Fmt.pct(r.expenseRatio)} a year - ${Fmt.usd(perTenK)} a year on every \$10,000 held")
+        }
+        if (r.netAssets > 0.0) {
+            why.add(
+                "${Fmt.compactMoney(r.netAssets)} under management" +
+                    if (r.spreadPct >= 0.0) " · spread ${String.format(Locale.US, "%.2f%%", r.spreadPct)}" else ""
+            )
+            if (r.netAssets < 1e8) why.add(
+                "Small fund - under \$100m, closure risk is real: an issuer shutting it down " +
+                    "forces a sale in a tax year you did not choose"
+            )
+        }
+        if (h != null) holdingsLine(h)?.let { why.add(it) }
+        if (age in 0.0..3.0) why.add("Only ${Fmt.oneDp(age)} years old - a short record proves less")
+        if (r.yieldPct > 0.5) why.add("Pays ${Fmt.pct(r.yieldPct)} in distributions")
+        if (r.lists.isNotEmpty()) why.add("Found in " + r.lists.joinToString(", ") { EtfScreener.label(it) })
+
+        // ---- THE ONE-LINE READ
+        val bits = ArrayList<String>(5)
+        when {
+            costPts >= 12.5 -> bits.add("very cheap")
+            costPts >= 10.0 -> bits.add("cheap")
+            r.expenseRatio >= 0.5 -> bits.add("pricey")
+        }
+        if (hold != null) {
+            if (consPts >= 15.0) bits.add("steady") else if (consPts <= 7.0) bits.add("bumpy record")
+        }
+        if (longRun != null) {
+            if (longRunPts >= 15.0) bits.add("strong long-run returns")
+            else if (longRunPts <= 5.0) bits.add("weak long-run returns")
+        }
+        if (momHave) {
+            if (momPts >= 13.0) bits.add("in an uptrend") else if (momPts <= 6.0) bits.add("in a downtrend")
+        }
+        if (st != null && st.volPct >= 25.0) bits.add("volatile")
+        if (r.netAssets in 1.0..1e8) bits.add("small")
+        val read = bits.take(4).joinToString(", ").replaceFirstChar { it.uppercase() }
+
+        return Deep(
+            score = pillars.total.coerceIn(0.0, 100.0).toInt(),
+            reasons = why,
+            confidence = (have * 100 / want).coerceIn(0, 100),
+            pillars = pillars,
+            read = read,
+            longRunPct = longRun,
+            returnsEstimated = estimated,
+            threeYearPct = c3 ?: 0.0,
+            fiveYearPct = c5 ?: 0.0
+        )
+    }
+
+    /** One line on what the fund holds, or null when there is nothing worth saying. */
+    internal fun holdingsLine(h: EtfHoldingsBrief): String? {
+        val parts = ArrayList<String>(4)
+        if (h.isBondFund) {
+            parts.add("Bonds ${p0(h.bondPct * 100)}")
+            if (h.investmentGradePct >= 0) parts.add("${p0(h.investmentGradePct * 100)} investment grade")
+            if (h.topPct > 0) parts.add("top 10 = ${p0(h.topPct * 100)}")
+        } else {
+            if (h.topPct > 0) parts.add("Top 10 = ${p0(h.topPct * 100)} of the fund")
+            if (h.topSector.isNotBlank() && h.topSectorPct > 0) {
+                parts.add("biggest sector ${h.topSector} ${p0(h.topSectorPct * 100)}")
+            }
+            if (h.buyRatedPct >= 0) parts.add("${p0(h.buyRatedPct * 100)} of it rated Buy by analysts")
+            if (h.above200Pct >= 0) parts.add("${p0(h.above200Pct * 100)} above their 200-day")
+        }
+        return if (parts.isEmpty()) null else parts.joinToString(" · ")
+    }
+
+    /**
+     * WHAT THE TOP HOLDINGS SAY (2026-12-05): from one batched quote of the stocks a fund's
+     * top ten are, the share of that weight analysts rate Buy or better and the share trading
+     * above its own 200-day average. Weighted by the holding's weight in the fund, over the
+     * holdings that were quoted - the rest are unknown, not bad. -1.0 = nothing was quoted.
+     *
+     * Yahoo's `averageAnalystRating` reads "1.8 - Buy" on a 1 (Strong Buy) to 5 (Sell) scale;
+     * 2.5 and under is Buy or better.
+     */
+    internal fun holdingStrength(
+        top: List<com.tj.portfolio.data.FundHolding>,
+        quotes: Map<String, org.json.JSONObject>
+    ): Pair<Double, Double> {
+        var ratedW = 0.0; var buyW = 0.0
+        var trendW = 0.0; var aboveW = 0.0
+        for (hd in top) {
+            val q = quotes[hd.symbol.uppercase()] ?: continue
+            if (hd.weight <= 0.0) continue
+            val rating = q.optString("averageAnalystRating").trim().substringBefore(' ').toDoubleOrNull()
+            if (rating != null && rating in 1.0..5.0) {
+                ratedW += hd.weight
+                if (rating <= 2.5) buyW += hd.weight
+            }
+            val px = q.optDouble("regularMarketPrice", Double.NaN)
+            val ma = q.optDouble("twoHundredDayAverage", Double.NaN)
+            if (px.isFinite() && ma.isFinite() && px > 0 && ma > 0) {
+                trendW += hd.weight
+                if (px > ma) aboveW += hd.weight
+            }
+        }
+        return Pair(
+            if (ratedW > 0.0) (buyW / ratedW).coerceIn(0.0, 1.0) else -1.0,
+            if (trendW > 0.0) (aboveW / trendW).coerceIn(0.0, 1.0) else -1.0
+        )
+    }
+
+    /** The brief a card and the score need, from a fund's full holdings + quoted top holdings. */
+    fun brief(f: com.tj.portfolio.data.FundHoldings, quotes: Map<String, org.json.JSONObject>): EtfHoldingsBrief {
+        val top = f.holdings.sortedByDescending { it.weight }.take(10)
+        val (buy, above) = holdingStrength(top, quotes)
+        val sector = f.sectors.maxByOrNull { it.weight }
+        return EtfHoldingsBrief(
+            category = f.category,
+            top = top,
+            topPct = top.sumOf { it.weight }.coerceIn(0.0, 1.0),
+            topSector = sector?.sector.orEmpty(),
+            topSectorPct = sector?.weight ?: 0.0,
+            stockPct = f.stockPct, bondPct = f.bondPct, cashPct = f.cashPct, otherPct = f.otherPct,
+            investmentGradePct = f.investmentGradePct,
+            buyRatedPct = buy, above200Pct = above
+        )
+    }
+
+    private fun sp(v: Double): String = (if (v >= 0) "+" else "") + String.format(Locale.US, "%.1f%%", v)
+    private fun p1(v: Double): String = String.format(Locale.US, "%.1f%%", v)
+    private fun p0(v: Double): String = String.format(Locale.US, "%.0f%%", v)
 }
