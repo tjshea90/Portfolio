@@ -1328,8 +1328,12 @@ internal fun EtfFactsGrid(f: com.tj.portfolio.data.EtfFacts) {
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(Modifier.fillMaxWidth()) {
-            FactCell("5Y / yr", pctOrDash(f.fiveYearAnnualPct), signed = true, weight = 1f)
-            FactCell("3Y / yr", pctOrDash(f.threeYearAnnualPct), signed = true, weight = 1f)
+            // TRAILING, ANNUALISED, TOTAL RETURN (2026-12-05b). "≈" when the figure is the
+            // app's own estimate from five years of prices plus today's yield rather than
+            // Morningstar's published one - [EtfInsights] says which, under this grid.
+            val approx = f.returnsEstimated && f.returnsAsOf.isBlank()
+            FactCell("5Y / yr", approxPct(f.fiveYearAnnualPct, approx), signed = true, weight = 1f)
+            FactCell("3Y / yr", approxPct(f.threeYearAnnualPct, approx), signed = true, weight = 1f)
             // "1Y price", not "1Y" (Round 66 audit, E5). The two cells beside it are NAV
             // TOTAL returns; this one is a 52-week price change with dividends excluded, and
             // three identical-looking cells on one row implied three comparable numbers. For a
@@ -1535,6 +1539,10 @@ private const val DASH = "\u2014"
 /** A percentage, or an em dash when the fund published none. Never a fabricated zero. */
 private fun pctOrDash(v: Double): String =
     if (v == 0.0 || !v.isFinite()) DASH else Fmt.pctSigned(v)
+
+/** [pctOrDash], marked "≈" when [approx] - an estimate, not a published figure. */
+internal fun approxPct(v: Double, approx: Boolean): String =
+    pctOrDash(v).let { if (approx && it != DASH) "≈$it" else it }
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.FactCell(
@@ -1954,7 +1962,7 @@ internal fun EtfAlternatives(symbol: String, alts: List<com.tj.portfolio.data.Et
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(
                 (if (a.expenseRatio >= 0.0) "fee ${Fmt.pct(a.expenseRatio)}" else "fee --") +
-                    (if (a.fiveYearAnnualPct != 0.0) "  5Y ${Fmt.pctSigned(a.fiveYearAnnualPct)}/yr" else ""),
+                    (if (a.fiveYearAnnualPct != 0.0) "  5Y ≈${Fmt.pctSigned(a.fiveYearAnnualPct)}/yr" else ""),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1
             )

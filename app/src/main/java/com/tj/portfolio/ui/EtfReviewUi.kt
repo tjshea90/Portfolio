@@ -75,6 +75,27 @@ import java.util.Locale
  * its own labelled block underneath. Nothing here computes a number out of both.
  */
 
+/**
+ * Where a card's 3Y/5Y figures came from, in one line (2026-12-05b) - Morningstar's published
+ * trailing returns, the app's estimate from the price record, or both. Blank when the card has
+ * neither figure. Both are TRAILING, ANNUALISED TOTAL returns: never a calendar year (what the
+ * screens' fields turned out to be) and never cumulative.
+ */
+internal fun returnsSourceNote(f: EtfFacts): String {
+    if (f.threeYearAnnualPct == 0.0 && f.fiveYearAnnualPct == 0.0) return ""
+    return when {
+        f.returnsAsOf.isNotBlank() && !f.returnsEstimated ->
+            "5Y/3Y: Morningstar's trailing total returns, per year, to ${f.returnsAsOf}."
+        f.returnsAsOf.isNotBlank() ->
+            "5Y/3Y: Morningstar's to ${f.returnsAsOf} where published; the other estimated from " +
+                "five years of prices plus today's yield."
+        f.returnsEstimated ->
+            "≈ 5Y/3Y per year, estimated from five years of weekly prices plus today's yield - " +
+                "usually within about half a point of the published figure."
+        else -> ""
+    }
+}
+
 /** Days after which a review says, on its own header, that it is getting old. */
 internal const val ETF_REVIEW_OLD_DAYS = 7
 
@@ -620,8 +641,9 @@ internal fun EtfInsights(
             fontWeight = FontWeight.SemiBold
         )
     }
-    if (f.returnsEstimated) Text(
-        "5Y/3Y partly estimated from prices plus today's yield - Yahoo published no NAV return.",
+    val returnsNote = returnsSourceNote(f)
+    if (returnsNote.isNotBlank()) Text(
+        returnsNote,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
