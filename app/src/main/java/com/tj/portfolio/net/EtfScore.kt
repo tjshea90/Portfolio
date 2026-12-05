@@ -158,8 +158,21 @@ object EtfScore {
         var want = 0
 
         // --- long-run return, weighted toward the long run (0-34)
+        //
+        // ---- WHAT FEEDS THIS NOW (2026-12-05b). Yahoo's screens publish no trailing 3y/5y
+        // return - the `annualReturnNavY3`/`Y5` fields this block used to read are single
+        // CALENDAR years (2023, 2021), see [EtfScreener.rowOf] - so on the screen stage, the
+        // only caller in the app, every row arrives without them and is scored on the same
+        // footing: the trailing year's total return (the 52-week price change plus the
+        // fund's yield) and YTD. The 3y/5y path below stays for any row that DOES carry
+        // genuine trailing figures; a population never mixes the two, because the screen
+        // rows all come from the same two feeds.
         want++
         val hasLong = r.fiveYearAnnualPct != 0.0 || r.threeYearAnnualPct != 0.0
+        // A PRICE change plus the yield is the trailing year's total return to within the
+        // year's change in payout - the same correction [EtfHistory.stats] applies.
+        val oneYearTotal = if (r.oneYearPct != 0.0 && r.oneYearPct.isFinite())
+            r.oneYearPct + r.yieldPct.coerceIn(0.0, 12.0) else null
         // ---- `oneYearPct` NO LONGER OPENS THIS BLOCK (Round 66 audit, ETF-6).
         //
         // It used to, from when the 52-week price change was still scored. Round 66 stopped
@@ -169,7 +182,7 @@ object EtfScore {
         // carried, and the caller drops rows below [MIN_ETF_CONFIDENCE] precisely to avoid
         // ranking funds on absent data - so the one row with no scored return data at all
         // was the one row that could reach confidence 100 without any.
-        if (hasLong || r.ytdReturnPct != 0.0) {
+        if (hasLong || oneYearTotal != null || r.ytdReturnPct != 0.0) {
             have++
             // 5Y annualised: 0 points at 0%/yr, full at 20%/yr. 20 is roughly double the
             // long-run return of the US market, so a fund only tops this out by having
@@ -251,6 +264,13 @@ object EtfScore {
             // and can never gain it any, which is the only monotonic answer.
             val hasLongRecord = r.threeYearAnnualPct != 0.0 || r.fiveYearAnnualPct != 0.0
             s += if (hasLongRecord && possible > 0.0) earned * 30.0 / possible else earned
+            // ---- NO LONG RECORD: THE TRAILING YEAR, AT ABOUT HALF THE WEIGHT (2026-12-05b).
+            // One year is momentum, not a record, so it earns at most 16 of the 30 a 3y/5y
+            // record could - enough that a fund which fell 10% in a year does not reach the
+            // deep stage on cost and size alone, not so much that one hot year buys its way
+            // in. -10% earns nothing, +25% earns everything; total return, so a flat-priced
+            // 4%-yield bond fund is not marked down by its own coupon.
+            if (!hasLongRecord && oneYearTotal != null) s += ramp(oneYearTotal, -10.0, 25.0, 16.0)
             if (r.ytdReturnPct != 0.0) s += ramp(r.ytdReturnPct, 0.0, 25.0, 4.0)
 
             // ONE LINE, NOT FOUR. The card shows up to six reasons and four separate return
@@ -259,7 +279,11 @@ object EtfScore {
             val parts = ArrayList<String>(4)
             if (r.fiveYearAnnualPct != 0.0) parts.add("${Fmt.pct(r.fiveYearAnnualPct)}/yr over 5y")
             if (r.threeYearAnnualPct != 0.0) parts.add("${Fmt.pct(r.threeYearAnnualPct)}/yr over 3y")
-            if (r.oneYearPct != 0.0) parts.add("${Fmt.pct(r.oneYearPct)} over 1y in price")
+            if (r.oneYearPct != 0.0) parts.add(
+                "${Fmt.pct(r.oneYearPct)} over 1y in price" +
+                    if (r.yieldPct > 0.05 && oneYearTotal != null)
+                        " (about ${Fmt.pct(oneYearTotal)} with its ${Fmt.pct(r.yieldPct)} yield)" else ""
+            )
             if (r.ytdReturnPct != 0.0) parts.add("${Fmt.pct(r.ytdReturnPct)} YTD")
             if (parts.isNotEmpty()) why.add("Returned " + parts.joinToString(", "))
         }
