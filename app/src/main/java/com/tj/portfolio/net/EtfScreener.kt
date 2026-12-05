@@ -45,8 +45,9 @@ object EtfScreener {
         const val TOP_ETFS = "top_etfs_us"
 
         /**
-         * Fixed income, which [TOP_ETFS] barely covers - 377 funds, and the reason the list
-         * is not all equity.
+         * Fixed income, which [TOP_ETFS] barely covers - 377 funds in September 2026, 394 in
+         * December (four pages since 2026-12-05: three read 300 and silently left the rest
+         * out), and the reason the list is not all equity.
          */
         const val BOND = "bond_etfs"
 
@@ -231,13 +232,29 @@ object EtfScreener {
         val out = ArrayList<EtfRow>(quotes.length())
         for (i in 0 until quotes.length()) {
             val q = quotes.optJSONObject(i) ?: continue
-            // BOTH LISTS RETURN THE OCCASIONAL NON-FUND. `top_performing_etfs` in particular
-            // carries a few rows typed EQUITY, and scoring a share on an expense ratio it does
-            // not have would put a fund-shaped hole in the middle of the list.
-            if (q.text("quoteType") != "ETF") continue
-            val sym = q.text("symbol").uppercase()
-            if (sym.isBlank() || sym.contains('^')) continue
-            out.add(
+            rowOf(q, listId)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    /**
+     * ONE FUND, FROM ONE YAHOO QUOTE OBJECT - shared by the screens and by the batched
+     * `v7/finance/quote` that fills the screens' gaps (2026-12-05). Both endpoints name these
+     * fields identically and in the same units (checked live against VTI/SCHD/BND), so one
+     * reader serves both and a unit fix can never land in only one of them. The v7 quote has
+     * no `annualReturnNavY3`/`Y5`; those read as absent and the ranking computes them from
+     * price history instead.
+     *
+     * Null for anything that is not an ETF, or has no usable ticker.
+     */
+    internal fun rowOf(q: JSONObject, listId: String): EtfRow? {
+        // BOTH LISTS RETURN THE OCCASIONAL NON-FUND. `top_performing_etfs` in particular
+        // carries a few rows typed EQUITY, and scoring a share on an expense ratio it does
+        // not have would put a fund-shaped hole in the middle of the list.
+        if (q.text("quoteType") != "ETF") return null
+        val sym = q.text("symbol").uppercase()
+        if (sym.isBlank() || sym.contains('^')) return null
+        return (
                 EtfRow(
                     symbol = sym,
                     name = q.text("longName").ifBlank {
@@ -284,11 +301,12 @@ object EtfScreener {
                     // screener which arrives in seconds. Checked, not assumed.
                     inceptionMs = q.optLong("firstTradeDateMilliseconds", 0L),
                     exchange = q.text("fullExchangeName"),
-                    lists = setOf(listId)
+                    lists = setOf(listId),
+                    bid = d(q, "bid"),
+                    ask = d(q, "ask"),
+                    peRatio = d(q, "trailingPE").takeIf { it > 0 } ?: d(q, "peTTM").coerceAtLeast(0.0)
                 )
             )
-        }
-        return out
     }
 
     /** See [com.tj.portfolio.util.finiteDouble] - the shared NaN/Infinite-guarded optDouble. */
