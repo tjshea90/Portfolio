@@ -2650,6 +2650,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             _charts.value = emptyMap()
             chartDiskRead.clear()
         }
+        com.tj.portfolio.net.RecentBodies.clear()
 
         // ---------------------------------------------------------------------------------
         // THIS THRESHOLD WAS WRONG AND TJ FELT IT: "I go to the news feed tab, switch apps,

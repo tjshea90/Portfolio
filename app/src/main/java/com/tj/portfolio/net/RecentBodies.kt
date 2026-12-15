@@ -23,11 +23,22 @@ object RecentBodies {
     const val MAX_AGE_MS = 25_000L
     private const val MAX_ENTRIES = 64
 
+    /** One body this big (a 5Y/MAX chart) is not worth holding for 25 s; refetching is one request. */
+    private const val MAX_BODY_CHARS = 250_000
+    private const val MAX_TOTAL_CHARS = 2_000_000
+
     private class Entry(val at: Long, val body: String)
 
-    private val map = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?) =
-            size > MAX_ENTRIES
+    private val map = LinkedHashMap<String, Entry>(16, 0.75f, true)
+    private var totalChars = 0
+
+    private fun evict() {
+        val cap = com.tj.portfolio.util.DeviceProfile.heapCacheChars(MAX_TOTAL_CHARS)
+        val it = map.entries.iterator()
+        while ((map.size > MAX_ENTRIES || totalChars > cap) && it.hasNext()) {
+            totalChars -= it.next().value.body.length
+            it.remove()
+        }
     }
 
     /** The host-independent key for a Yahoo chart url. */
@@ -48,9 +59,12 @@ object RecentBodies {
 
     @Synchronized
     fun put(url: String, body: String, now: Long = System.currentTimeMillis()) {
-        map[keyOf(url)] = Entry(now, body)
+        if (body.length > MAX_BODY_CHARS) return
+        map.put(keyOf(url), Entry(now, body))?.let { totalChars -= it.body.length }
+        totalChars += body.length
+        evict()
     }
 
     @Synchronized
-    fun clear() = map.clear()
+    fun clear() { map.clear(); totalChars = 0 }
 }
