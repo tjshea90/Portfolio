@@ -65,6 +65,17 @@ class DividendsTest {
         assertEquals(0.0, Dividends.sharesEntitled(lose, "A", ex), 1e-9)
     }
 
+    @Test fun sameDaySplitIsAppliedBeforeSameDayBuyLikeTheLedger() {
+        // BUY 10 May 1; BUY 5 and a 10:1 split both on Jun 1 -> the Ledger holds 105, not 150.
+        val ex = LocalDate.of(2026, 7, 1)
+        val t = listOf(
+            buy("N", LocalDate.of(2026, 5, 1), 10.0),
+            buy("N", LocalDate.of(2026, 6, 1), 5.0),
+            split("N", LocalDate.of(2026, 6, 1), 10.0)
+        )
+        assertEquals(105.0, Dividends.sharesEntitled(t, "N", ex), 1e-9)
+    }
+
     @Test fun laterSplitScalesEarlierShareCountToTodaysTerms() {
         val ex = LocalDate.of(2026, 3, 10)
         val t = listOf(buy("N", LocalDate.of(2026, 1, 5), 10.0), split("N", LocalDate.of(2026, 6, 1), 10.0))

@@ -150,10 +150,17 @@ object Dividends {
      */
     fun sharesEntitled(txns: List<Txn>, symbol: String, exDate: LocalDate): Double {
         val sym = symbol.uppercase()
+        return sharesEntitledOf(txns.filter { it.symbol?.uppercase() == sym }, exDate)
+    }
+
+    /** [sharesEntitled] for rows already narrowed to one symbol (build() groups once). */
+    internal fun sharesEntitledOf(symbolTxns: List<Txn>, exDate: LocalDate): Double {
         var shares = 0.0
         var laterSplits = 1.0
-        val ordered = txns.filter { it.symbol?.uppercase() == sym }
-            .sortedWith(compareBy({ it.date }, { it.id }))
+        // Same tie-break as Ledger.replayOrder: on one date a SPLIT is applied first, so a
+        // same-day buy is counted in post-split shares, exactly as the ledger holds it.
+        val ordered = symbolTxns
+            .sortedWith(compareBy({ it.date }, { if (it.type == TxnType.SPLIT) 0 else 1 }, { it.id }))
         for (t in ordered) {
             val d = etDate(t.date)
             when (t.type) {
@@ -291,6 +298,8 @@ object Dividends {
         val heldBySym = held.filter { it.shares > EPS }.associateBy { it.symbol.uppercase() }
         val divTxns = txns.filter { it.type == TxnType.DIVIDEND && !it.symbol.isNullOrBlank() }
             .groupBy { it.symbol!!.uppercase() }
+        // Grouped once: sharesEntitled used to re-filter + uppercase the whole ledger per event.
+        val txnsBySym = txns.filter { !it.symbol.isNullOrBlank() }.groupBy { it.symbol!!.uppercase() }
 
         val past = ArrayList<DivItem>()
         val upcoming = ArrayList<DivItem>()
@@ -320,7 +329,7 @@ object Dividends {
             data class Pre(val e: DivEvent, val shares: Double, val txn: Txn?)
             val pre = ArrayList<Pre>()
             for (e in sorted) {
-                val shares = sharesEntitled(txns, sym, e.exDate)
+                val shares = sharesEntitledOf(txnsBySym[sym] ?: emptyList(), e.exDate)
                 if (shares <= EPS) continue
                 val expected = shares * e.amount
                 val hit = unmatched.filter {
