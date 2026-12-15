@@ -538,10 +538,15 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
      *        alternative was a second brace walker, and this one is the version that was
      *        port-tested in Python against realistic replies.
      */
+    private const val MAX_FAILED_STARTS = 64
+
     fun findObject(text: String, wanted: List<String>): JSONObject? {
         val candidates = ArrayList<JSONObject>()
         var i = 0
-        while (i < text.length) {
+        // Each '{' that never balances rescans to the end of the text, so a big non-JSON
+        // file full of them is quadratic. A real reply has a handful of stray braces at most.
+        var failedStarts = 0
+        while (i < text.length && failedStarts < MAX_FAILED_STARTS) {
             if (text[i] != '{') { i++; continue }
             var depth = 0
             var j = i
@@ -572,7 +577,7 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
                         if (wanted.any { o.has(it) } && !isTemplate(slice)) candidates.add(o)
                     }
                 i = j + 1
-            } else i++
+            } else { i++; failedStarts++ }
         }
         // Rank by how many payload keys a block has, then by how many transactions it
         // actually carries, and break any remaining tie in favour of the LAST block.
