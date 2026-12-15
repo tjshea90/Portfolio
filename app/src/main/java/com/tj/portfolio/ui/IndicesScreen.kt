@@ -121,7 +121,7 @@ private fun IndexChart(
     expanded: Boolean, setExpanded: (Boolean) -> Unit
 ) {
     var range by rememberSaveable { mutableStateOf(com.tj.portfolio.data.ChartRange.D1.name) }
-    val r = com.tj.portfolio.data.ChartRange.valueOf(range)
+    val r = com.tj.portfolio.data.ChartRange.byName(range)
     var window by remember { mutableStateOf<com.tj.portfolio.data.ChartWindow?>(null) }
     var pinching by remember { mutableStateOf(false) }
     LaunchedEffect(d.symbol, r) { vm.loadChart(d.symbol, r) }

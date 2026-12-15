@@ -69,7 +69,7 @@ fun JSONObject?.yahooNum(key: String): Double? {
         is Number -> v.toDouble().takeIf { it.isFinite() }
         is JSONObject -> if (v.has("raw") && !v.isNull("raw"))
             v.optDouble("raw", Double.NaN).takeIf { it.isFinite() } else null
-        is String -> v.toDoubleOrNull()
+        is String -> v.toDoubleOrNull()?.takeIf { it.isFinite() }
         else -> null
     }
 }

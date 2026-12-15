@@ -170,7 +170,7 @@ object MarketData {
             if (batchCooling) emptyList()
             else wanted.filter { it !in got && !fallbackRetry.blocked(it) }
         if (missing.isNotEmpty()) {
-            val gate = kotlinx.coroutines.sync.Semaphore(FALLBACK_PARALLELISM)
+            val gate = kotlinx.coroutines.sync.Semaphore(com.tj.portfolio.util.DeviceProfile.parallel(FALLBACK_PARALLELISM))
             missing.map { sym ->
                 async {
                     gate.withPermit {

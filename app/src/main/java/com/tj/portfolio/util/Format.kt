@@ -371,14 +371,21 @@ object Fmt {
     private fun assumesUtc(p: String) =
         p.endsWith("'Z'") || p == "yyyy-MM-dd HH:mm:ss" || p == "yyyy-MM-dd"
 
+    /** Built once per thread (SimpleDateFormat is not thread-safe, and parseRss runs per headline). */
+    private val rssFormats = object : ThreadLocal<List<SimpleDateFormat>>() {
+        override fun initialValue(): List<SimpleDateFormat> = RSS_PATTERNS.map { p ->
+            SimpleDateFormat(p, Locale.US).apply {
+                isLenient = false
+                if (assumesUtc(p)) timeZone = TimeZone.getTimeZone("UTC")
+            }
+        }
+    }
+
     fun parseRss(s: String): Long {
         val t = s.trim()
         if (t.isEmpty()) return 0L
-        for (p in RSS_PATTERNS) {
+        for (f in rssFormats.get()!!) {
             try {
-                val f = SimpleDateFormat(p, Locale.US)
-                f.isLenient = false
-                if (assumesUtc(p)) f.timeZone = TimeZone.getTimeZone("UTC")
                 val pos = java.text.ParsePosition(0)
                 val d = f.parse(t, pos) ?: continue
                 // the pattern has to account for every character, or it is the wrong pattern
