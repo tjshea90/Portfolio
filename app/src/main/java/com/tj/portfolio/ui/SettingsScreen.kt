@@ -29,7 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -230,7 +232,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             value = refresh,
             onValueChange = {
                 refresh = it.filter { c -> c.isDigit() }
-                vm.setSetting(Keys.REFRESH_SECS, refresh.ifBlank { "0" })
+                // Saved by DebouncedCommit below once typing pauses (and when leaving).
                 // NO infoTick++ HERE. It invalidates the remembers below, which list the
                 // snapshot directory and read the crash-log file - so typing "15" ran two
                 // directory listings and two file reads on the UI thread, which is the v2.4
@@ -246,7 +248,11 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         // What the app is ACTUALLY doing right now. The interval below is the market-hours
         // one; outside those hours the app slows itself down, and it should say so rather
         // than leaving the user to wonder why prices are not ticking at 3am.
-        val refreshStatus = remember(refresh, infoTick, rateTick) { vm.refreshStatus() }
+        DebouncedCommit(refresh) { v ->
+            vm.setSetting(Keys.REFRESH_SECS, v.ifBlank { "0" })
+            rateTick++
+        }
+        val refreshStatus = remember(infoTick, rateTick) { vm.refreshStatus() }
         Text(
             refreshStatus,
             style = MaterialTheme.typography.bodySmall,
@@ -758,11 +764,15 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             })
         }
         if (useCash) {
+            // Each commit replays the whole ledger (CASH_OVERRIDE affects the totals), so it
+            // waits for a pause in typing rather than running once per digit.
+            DebouncedCommit(cash) { v ->
+                vm.setSetting(Keys.CASH_OVERRIDE, v.trim().replace(",", "").replace("$", ""))
+            }
             OutlinedTextField(
                 value = cash,
                 onValueChange = {
                     cash = it
-                    vm.setSetting(Keys.CASH_OVERRIDE, it.trim().replace(",", "").replace("$", ""))
                 },
                 label = { Text("Cash / buying power") },
                 singleLine = true,
@@ -1174,3 +1184,25 @@ internal fun <T : String?> boundedText(empty: T): Saver<MutableState<T>, String>
     save = { st -> st.value?.takeIf { it.length <= MAX_SAVED_BACKUP_CHARS } },
     restore = @Suppress("UNCHECKED_CAST") { saved -> mutableStateOf(saved as T) }
 )
+
+
+/**
+ * Commits [value] through [commit] once it has been stable for 400 ms, and once more when the
+ * field leaves composition, so the last keystroke is never lost to leaving the screen. The
+ * initial value is never re-committed (it is already what is stored).
+ */
+@Composable
+private fun DebouncedCommit(value: String, commit: (String) -> Unit) {
+    val latest by rememberUpdatedState(value)
+    val commitNow by rememberUpdatedState(commit)
+    val last = remember { arrayOf(value) }
+    LaunchedEffect(value) {
+        if (value == last[0]) return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        last[0] = value
+        commitNow(value)
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (latest != last[0]) { last[0] = latest; commitNow(latest) } }
+    }
+}
