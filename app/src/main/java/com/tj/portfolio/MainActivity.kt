@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -477,6 +479,10 @@ fun App() {
             Modifier
                 .fillMaxSize()
                 .padding(pad)
+                // adjustResize is set, but Compose needs the IME inset applied; pad already
+                // holds the bottom bar, so it is consumed first or the bar is counted twice.
+                .consumeWindowInsets(pad)
+                .imePadding()
                 .swipeBetweenTabs(
                     enabled = rootLayer,
                     current = tab,

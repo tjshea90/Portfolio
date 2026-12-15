@@ -1020,6 +1020,8 @@ fun SettingsScreen(vm: PortfolioViewModel) {
     pendingRestore?.let { text ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { pendingRestore = null },
+            // A stray tap outside must not throw away the file that was just read.
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text("Restore this backup?") },
             text = {
                 Column {

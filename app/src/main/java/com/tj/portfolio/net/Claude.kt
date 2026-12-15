@@ -53,7 +53,9 @@ object Claude {
 
     /** Live model list, so the app keeps working as models are added or retired. */
     suspend fun models(key: String): List<String> {
-        val r = Http.get("$BASE/models?limit=100", headers(key), 30000)
+        // softBlock: a key without permission to list models answers 403, which must not arm
+        // the host cooldown that then blocks the screenshot import itself.
+        val r = Http.get("$BASE/models?limit=100", headers(key), 30000, softBlock = true)
         if (!r.ok) return emptyList()
         return try {
             val arr = JSONObject(r.body).optJSONArray("data") ?: return emptyList()

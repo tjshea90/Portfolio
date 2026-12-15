@@ -800,7 +800,7 @@ object Http {
             } catch (e: Exception) {
                 if (coroutineContext[Job]?.isActive == false) throw e
                 noteUnreachable(host)
-                HttpResult(-1, e.message ?: "network error")
+                HttpResult(-1, e.message ?: "network error", tls = isTlsFailure(e))
             } finally {
                 cancelWatch?.dispose()
                 conn?.disconnect()

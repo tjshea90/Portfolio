@@ -270,6 +270,8 @@ fun ReaderScreen(
                             // http(s) stays in here; anything else is another app's business
                             // and is only ever opened because the user tapped it.
                             if (scheme == "http" || scheme == "https") return false
+                            // JS is on, so a script/redirect could fire this with no tap.
+                            if (!request.hasGesture()) return true
                             runCatching {
                                 view.context.startActivity(Intent(Intent.ACTION_VIEW, u))
                             }
