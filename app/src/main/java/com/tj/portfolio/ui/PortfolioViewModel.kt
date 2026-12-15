@@ -2550,6 +2550,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     // to be touched yet" is exactly the reasoning that shipped the v4.6 startup crash.
     /** The API's hard per-image ceiling, with room left for base64's 4/3 expansion. */
     private val MAX_IMAGE_BYTES = 4_500_000
+    private val MAX_IMAGE_READ_BYTES = 25_000_000
+    private val MAX_IMPORT_TOTAL_BYTES = 9_000_000L
 
     /**
      * Released when Android asks for memory back. Held as a field so it is not collected
@@ -5048,7 +5050,21 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _importing.value = true
             if (_importResult.value?.transactions.isNullOrEmpty()) setImportResult(null)
-            val images = withContext(Dispatchers.IO) { uris.mapNotNull { readImage(it) } }
+            val images = withContext(Dispatchers.IO) {
+                // Each image lives as base64 + its JSON copy + the request bytes at once, so
+                // the whole pick is capped; what does not fit is counted as "dropped" below and
+                // reported, never silently skipped.
+                var total = 0L
+                val kept = ArrayList<Pair<String, String>>()
+                for (u in uris) {
+                    val img = readImage(u) ?: continue
+                    val raw = img.second.length * 3L / 4L
+                    if (total + raw > MAX_IMPORT_TOTAL_BYTES) break
+                    total += raw
+                    kept += img
+                }
+                kept
+            }
             if (images.isEmpty()) {
                 _importing.value = false
                 land(ExtractResult(emptyList(), "", "Couldn't read the selected images."))
@@ -5097,14 +5113,27 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             val type = ctx.contentResolver.getType(uri) ?: "image/jpeg"
             val media = if (type in setOf("image/png", "image/jpeg", "image/gif", "image/webp"))
                 type else "image/jpeg"
-            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { readCapped(it) }
                 ?: return null
             if (bytes.size <= MAX_IMAGE_BYTES) {
                 return media to Base64.encodeToString(bytes, Base64.NO_WRAP)
             }
             val shrunk = recompress(bytes) ?: return null
             "image/jpeg" to Base64.encodeToString(shrunk, Base64.NO_WRAP)
-        } catch (e: Exception) { null }
+        } catch (e: Throwable) { null }   // OutOfMemoryError included - a refusal beats a crash
+    }
+
+    /** Reads at most [MAX_IMAGE_READ_BYTES]; null (not a crash) for anything larger. */
+    private fun readCapped(input: java.io.InputStream): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (out.size() + n > MAX_IMAGE_READ_BYTES) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     /** Decode, scale the long edge down to 2000px, re-encode as JPEG. Null if still too big. */
