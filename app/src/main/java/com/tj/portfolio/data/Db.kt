@@ -985,6 +985,16 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         return writableDatabase.insertOrThrow("txns", null, cv)
     }
 
+    /** Several [updateTxn]s as one transaction: all rows change or none do. */
+    fun updateTxns(rows: List<Txn>) {
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            rows.forEach { updateTxn(it) }
+            w.setTransactionSuccessful()
+        } finally { w.endTransaction() }
+    }
+
     fun updateTxn(t: Txn) {
         val cv = ContentValues().apply {
             put("type", t.type)

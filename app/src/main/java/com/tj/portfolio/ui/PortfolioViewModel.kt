@@ -4890,13 +4890,15 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             val n = withContext(Dispatchers.IO) {
                 runCatching {
                     val bad = auditFees().buysWithFees
-                    bad.forEach { t ->
-                        val fixed = t.copy(
+                    // Same safety net as every other bulk rewrite: a snapshot first (a no-op
+                    // when there is nothing to fix), then all rows in one transaction.
+                    if (bad.isNotEmpty()) snapshotBefore("fees")
+                    db.updateTxns(bad.map { t ->
+                        t.copy(
                             fees = 0.0,
                             amount = Txn.cashEffect(t.type, t.quantity, t.price, t.amount, 0.0)
                         )
-                        db.updateTxn(fixed)
-                    }
+                    })
                     bad.size
                 }.getOrElse {
                     toast("Couldn't clear those fees: ${it.message}")
