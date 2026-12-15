@@ -1,5 +1,26 @@
 # TASKS — the current job
 
+## AI Hub work order 2026-12-15 — "Portfolio 9.1" audit fixes -> v9.2 (Tj answered: view-only Public, secret stays on tablet, ship what is well planned)
+
+Branch claude/portfolio-ai-audit-fixes-b350ut (work) -> merge to claude/etf-research-claude-integration-um85ft. Builds on 17585c9 (v9.1).
+Rule: keep a change only if verified in code; skipped items go under "Left out" in the final message. Public API integration (Part B) is NOT built this round: needs real API samples (TLS on this tablet, enum shapes) that only Tj's tablet can give.
+
+- [ ] H1 Keyboard inset in content Box (MainActivity ~476): consumeWindowInsets(pad).imePadding()
+- [ ] H2 Screenshot import: bounded read + Throwable catch + byte budget (PortfolioViewModel readImage/importScreenshots)
+- [ ] H3 Reader: hasGesture gate for non-http schemes
+- [ ] H4 Settings text fields: debounce commits (Cash, refresh secs, keys), flush on dispose
+- [ ] H5 Claude.models softBlock + tls on postJson catch
+- [ ] H6 Dividends: SPLIT-first tie-break + group by symbol + test
+- [ ] H7 clearIncorrectBuyFees: snapshotBefore + one transaction
+- [ ] H8 Restore dialog dismissOnClickOutside=false
+- [ ] H9 Finnhub field masking + MarketData.enc in SymbolSearch
+- [ ] H10 Settings transfer sentence only on API 31+
+- [ ] H11 RecentBodies size cap + clear on trim
+- [ ] H12 findObject failed-start cap
+- [ ] H13 parseRss formatter reuse
+- [ ] H14 small hardening: FALLBACK_PARALLELISM, yahooNum finite, ChartRange.byName, min tap targets
+- [ ] H15 build, tests, ship v9.2
+
 ## Tj's request, 2026-12-05b (his own words) — annualized return numbers
 
 > A few times claude told me that the portfolio app annualized return numbers in the app are wrong. Figure out how they are calculated and fix it if needed
