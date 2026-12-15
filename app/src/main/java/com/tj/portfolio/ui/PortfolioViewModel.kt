@@ -5078,7 +5078,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 land(ExtractResult(
                     emptyList(), "",
                     "$dropped of ${uris.size} image(s) couldn't be read - most likely too " +
-                        "large even after resizing. Import the rest on their own, or retake " +
+                        "large, alone or together (about 9 MB in one go). Import the rest on their own, or retake " +
                         "those screenshots, so nothing is missed."
                 ))
                 return@launch
