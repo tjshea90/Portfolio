@@ -105,7 +105,7 @@ object SymbolSearch {
 
     private suspend fun finnhub(term: String, key: String): List<SearchHit> {
         val r = Http.get(
-            "https://finnhub.io/api/v1/search?q=" + MarketData.enc(term) + "&token=" + key,
+            "https://finnhub.io/api/v1/search?q=" + MarketData.enc(term) + "&token=" + MarketData.enc(key),
             timeoutMs = 12000
         )
         if (!r.ok) return emptyList()

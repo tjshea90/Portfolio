@@ -72,6 +72,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
     // Fmt.exact, like every other editor (U-Q3): `toString()` seeded "1.0E7" for $10M.
     var cash by remember { mutableStateOf(if (vm.cashOverrideValue() == 0.0) "" else Fmt.exact(vm.cashOverrideValue())) }
     var showKey by remember { mutableStateOf(false) }
+    var showFinnhub by remember { mutableStateOf(false) }
     // rememberSaveable below: these hold pasted/picked backup JSON that isn't written
     // anywhere until the user confirms, and process death would otherwise drop it silently -
     // see the "full tests" audit that found this class of bug in the txn editor too.
@@ -165,8 +166,12 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         Text(
             "Used for screenshot import and the Advice tab. Stored only on this phone: it is " +
                 "left out of the app's backup export, and the database it lives in is excluded " +
-                "from Android's cloud backup too. A direct phone-to-phone transfer still " +
-                "carries everything across.",
+                "from Android's cloud backup too. " +
+                // Only Android 12+ (data_extraction_rules.xml) carries the database in a direct
+                // device-to-device transfer; below that backup_rules.xml excludes it too.
+                if (android.os.Build.VERSION.SDK_INT >= 31)
+                    "A direct phone-to-phone transfer still carries everything across."
+                else "To move your portfolio to another device, use Backup and restore below.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -218,6 +223,15 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             onValueChange = { finnhubKey = it.trim(); vm.setSetting(Keys.FINNHUB_KEY, finnhubKey) },
             label = { Text("Finnhub API key (optional)") },
             singleLine = true,
+            visualTransformation = if (showFinnhub) androidx.compose.ui.text.input.VisualTransformation.None
+                else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false
+            ),
+            trailingIcon = {
+                TextButton(onClick = { showFinnhub = !showFinnhub }) { Text(if (showFinnhub) "Hide" else "Show") }
+            },
             modifier = Modifier.fillMaxWidth()
         )
         Text(
