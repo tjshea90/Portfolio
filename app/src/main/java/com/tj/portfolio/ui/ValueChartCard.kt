@@ -121,21 +121,26 @@ fun ValueChartCard(
     val loadingKeys by vm.chartLoading.collectAsState()
     val stamp = symbols.map { charts[vm.chartKey(it, seriesRange)]?.fetched ?: 0L }
     val fallback = remember(prices, pubPrices) { prices + pubPrices }
-    val built by produceState<PortfolioHistory.Result?>(null, holdings, stamp, range, hidden) {
+    // Tagged with the range it was built for: produceState keeps the previous value while the
+    // next one builds, and a 1Y line drawn under 1D's axis and gap rules is wrong (2026-12-16).
+    val builtFor by produceState<Pair<ChartRange, PortfolioHistory.Result>?>(null, holdings, stamp, range, hidden) {
         if (hidden) return@produceState
         val series = HashMap<String, ChartSeries>()
         symbols.forEach { s -> charts[vm.chartKey(s, seriesRange)]?.let { series[s] = it } }
-        value = withContext(Dispatchers.Default) {
+        value = range to withContext(Dispatchers.Default) {
             PortfolioHistory.build(holdings, series, range, System.currentTimeMillis(), fallback)
         }
     }
+    val built = builtFor?.takeIf { it.first == range }?.second
 
     val live = when (source) {
         BROKER_ALLY -> allyEquity
         BROKER_PUBLIC -> snap?.totalValue
         else -> if (allyEquity != null && snap != null) allyEquity + snap.totalValue else null
     }
-    val shown = built?.let { PortfolioHistory.withLive(it, live, System.currentTimeMillis()) }
+    // Keyed on its inputs: withLive returns a new object every call, so keying on its result
+    // rebuilt the series (and the chart's paths) on every recomposition.
+    val shown = remember(built, live) { built?.let { PortfolioHistory.withLive(it, live, System.currentTimeMillis()) } }
     val series = remember(shown) {
         shown?.takeIf { it.points.size >= 2 }?.let {
             ChartSeries("PORTFOLIO", range, it.points, baseline = it.baseline, fetched = System.currentTimeMillis())
@@ -143,7 +148,9 @@ fun ValueChartCard(
     }
     val loading = symbols.any { vm.chartKey(it, seriesRange) in loadingKeys } || built == null
     // Nothing to draw and nothing coming: say nothing rather than show an empty box.
-    if (series == null && !loading && !hidden) return
+    // Only on the default range: on any other range the chips must stay, or a range with no
+    // data (offline, a failed fetch) hides the card with no way back to 1D (2026-12-16).
+    if (series == null && !loading && !hidden && range == ranges.first()) return
 
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -176,7 +183,8 @@ fun ValueChartCard(
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (expanded && series != null) {
+    // Not gated on series: picking an uncached range inside the full-screen chart must not close it while it loads.
+    if (expanded) {
         FullScreenChart(
             symbol = "Account value", series = series, range = range, loading = loading,
             onRange = { rangeName = it.name },

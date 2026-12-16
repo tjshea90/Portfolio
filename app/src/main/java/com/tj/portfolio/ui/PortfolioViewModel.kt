@@ -2739,6 +2739,11 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         com.tj.portfolio.net.Http.onLowMemory()          // validators + bodies are on disk
         com.tj.portfolio.net.SymbolSearch.clearMemo()    // a search re-asks in one request
         storyKeys.clear()                                // a pure memo of News.dedupeKey
+        // The settings read-cache keeps every value ever read, big JSON documents included (the
+        // research and insider caches, the Public snapshot): megabytes on the 2 GB tablet with no
+        // way back short of a restore (audit 2026-12-16). The table is the source of truth, so
+        // dropping the map loses nothing; the next read of each key refills it.
+        db.invalidateSettings()
     }
 
     /**
@@ -4467,12 +4472,18 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             quotePassInterrupted = _ui.value.loading
             autoJob?.cancel()
             autoJob = null
-            feedJob?.cancel()
-            feedJob = null
-            insiderJob?.cancel()
-            insiderJob = null
-            marketInsiderJob?.cancel()
-            marketInsiderJob = null
+            // NOT while the offline refresh runs (audit 2026-12-16): its last step is refreshFeed
+            // (feedJob, on viewModelScope) plus the insider passes, and cancelling them here ended
+            // that step early while the pass still said "finished", leaving the offline feed stale.
+            val syncing = offline.progress.value.running
+            if (!syncing) {
+                feedJob?.cancel()
+                feedJob = null
+                insiderJob?.cancel()
+                insiderJob = null
+                marketInsiderJob?.cancel()
+                marketInsiderJob = null
+            }
             // EVERYTHING ELSE THE SCREEN ASKED FOR, IN ONE CANCELLATION. See [fgScope] for
             // the list of what this reaches and what it deliberately does not.
             //
@@ -4480,11 +4491,22 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             // switched apps, and came back to "interrupted". That pass runs in this scope, so the
             // cancellation waits until it ends ([offlinePassEnded]); the polling jobs above are
             // still stopped, and a foreground service keeps the process alive meanwhile.
-            if (offline.progress.value.running) scopeKeptForSync = true
-            else fgScope.coroutineContext[Job]?.cancel()
-            researchJob = null
-            enrichJob = null
-            searchJob = null
+            if (syncing) {
+                scopeKeptForSync = true
+                // The scope lives on for the pass, so screen-only work in it must be stopped by
+                // hand (audit 2026-12-16): the Day Trading live loop kept fetching in the
+                // background, and a dropped search handle could later overwrite newer results.
+                // researchJob and enrichJob are left alone - the offline research step owns them.
+                dayTradingLiveJob?.cancel()
+                dayTradingLiveJob = null
+                searchJob?.cancel()
+                searchJob = null
+            } else {
+                fgScope.coroutineContext[Job]?.cancel()
+                researchJob = null
+                enrichJob = null
+                searchJob = null
+            }
             // The live loop's last few levels, if a throttled write was skipped - see D-L8.
             flushResearchCache()
         }

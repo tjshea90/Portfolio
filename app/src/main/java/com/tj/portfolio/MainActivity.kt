@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -110,6 +111,17 @@ class MainActivity : ComponentActivity() {
         com.tj.portfolio.util.MemoryTrim.installProcessWide(applicationContext)
         enableEdgeToEdge()
         setContent {
+            // Asked once, on the first offline refresh - see SyncService.askNotifications.
+            val askNotif by SyncService.askNotifications.collectAsState()
+            val notifLauncher = rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ) { SyncService.askNotifications.value = false }
+            LaunchedEffect(askNotif) {
+                if (askNotif && android.os.Build.VERSION.SDK_INT >= 33) {
+                    runCatching { notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+                        .onFailure { SyncService.askNotifications.value = false }
+                }
+            }
             PortfolioTheme {
                 Surface(
                     Modifier.fillMaxSize(),

@@ -72,8 +72,13 @@ fun BrokerChips(selected: Int, onSelect: (Int) -> Unit) {
 fun CombinedCard(allyValue: Double?, allyDay: Double?, vm: PortfolioViewModel) {
     val pub by vm.publicState.collectAsState()
     val snap = pub.snapshot ?: return
+    val now = rememberTickingNow()
+    // A Public snapshot of unknown age was added to the live Ally "Today" (audit 2026-12-16, V3):
+    // Friday's Public day change in Monday's total. Its day change counts only while no new
+    // opening bell has rung since it was fetched; the line below always says how old it is.
+    val pubDayCurrent = com.tj.portfolio.net.MarketClock.nextOpenAfter(snap.fetchedAt) > now
     val total = (allyValue ?: 0.0) + snap.totalValue
-    val day = (allyDay ?: 0.0) + snap.dayGain
+    val day = (allyDay ?: 0.0) + (if (pubDayCurrent) snap.dayGain else 0.0)
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text("Combined total", style = MaterialTheme.typography.labelMedium)
@@ -84,6 +89,13 @@ fun CombinedCard(allyValue: Double?, allyDay: Double?, vm: PortfolioViewModel) {
             )
             Text(
                 (if (allyValue != null) "Ally ${Fmt.usd(allyValue)} · " else "") + "Public ${Fmt.usd(snap.totalValue)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Public updated ${ago(snap.fetchedAt, now)}" +
+                    (if (pub.refreshing) " · refreshing..." else "") +
+                    (if (!pubDayCurrent) ". Its day change is from an earlier session, so Today leaves it out." else ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -150,7 +150,11 @@ fun PortfolioScreen(
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         else Spacer(Modifier.height(2.dp))
 
-        Refreshable(refreshing = state.pulling(PULL_PRICES), onRefresh = { vm.refresh(manual = true) }) {
+        Refreshable(refreshing = state.pulling(PULL_PRICES), onRefresh = {
+            vm.refresh(manual = true)
+            // In the Both view the combined total includes Public, so a pull refreshes it too (2026-12-16).
+            if (chartSource != BROKER_ALLY) vm.refreshPublic()
+        }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             dataShrank?.let { (had, has) ->
                 item(key = "shrank") {

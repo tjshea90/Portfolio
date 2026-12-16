@@ -93,16 +93,18 @@ private fun HoldingsWithPublic(
     val pub by vm.publicState.collectAsState()
     var view by rememberSaveable { mutableIntStateOf(BROKER_ALLY) }
     LaunchedEffect(Unit) { vm.loadPublic() }
-    if (!pub.connected) {
-        PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch)
-        return
-    }
+    // ONE call site for PortfolioScreen (2026-12-16). It used to sit at one place before Public
+    // counted as connected and at another after, so on every cold start a connected user's whole
+    // holdings screen was torn down and rebuilt (scroll, open panels, chart state lost).
+    val shownView = if (pub.connected) view else BROKER_ALLY
     Column(Modifier.fillMaxSize()) {
-        BrokerChips(view) { view = it }
-        if (view == BROKER_BOTH) CombinedCard(state.totals?.totalEquity, state.totals?.dayGain, vm)
+        if (pub.connected) {
+            BrokerChips(view) { view = it }
+            if (view == BROKER_BOTH) CombinedCard(state.totals?.totalEquity, state.totals?.dayGain, vm)
+        }
         Box(Modifier.weight(1f)) {
-            if (view == BROKER_PUBLIC) PublicScreen(vm, onOpen)
-            else PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch, chartSource = view)
+            if (shownView == BROKER_PUBLIC) PublicScreen(vm, onOpen)
+            else PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch, chartSource = shownView)
         }
     }
 }

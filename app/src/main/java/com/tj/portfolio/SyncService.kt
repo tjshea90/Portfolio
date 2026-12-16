@@ -67,8 +67,27 @@ class SyncService : Service() {
         private const val ID = 4107
         private const val EXTRA_MODE = "mode"
 
+        /**
+         * True once, on the first offline refresh, when Android 13+ has not been given the
+         * notification permission (audit 2026-12-16): the manifest declared it but nothing ever
+         * asked, so on the phone the refresh's progress notification never showed. MainActivity
+         * asks when this turns true; it is never raised again after that first time.
+         */
+        val askNotifications = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+        private fun maybeAskNotifications(ctx: Context) {
+            if (Build.VERSION.SDK_INT < 33) return
+            if (ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val prefs = ctx.getSharedPreferences("sync_service", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("asked_notifications", false)) return
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            askNotifications.value = true
+        }
+
         /** [mode] is the `OfflineSync.Mode` name, used only to word the notification. */
         fun start(ctx: Context, mode: com.tj.portfolio.ui.OfflineSync.Mode) {
+            runCatching { maybeAskNotifications(ctx) }
             runCatching {
                 ctx.startForegroundService(Intent(ctx, SyncService::class.java).putExtra(EXTRA_MODE, mode.name))
             }

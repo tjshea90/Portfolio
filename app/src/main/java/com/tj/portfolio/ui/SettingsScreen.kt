@@ -1252,6 +1252,7 @@ private fun PublicCard(vm: PortfolioViewModel) {
             else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
+        enabled = !busy,
         modifier = Modifier.fillMaxWidth()
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1259,17 +1260,19 @@ private fun PublicCard(vm: PortfolioViewModel) {
             enabled = !busy && (secret.isNotBlank() || saved),
             onClick = {
                 busy = true; result = null
+                // The text as tested: the field could change while the test runs, and only a tested secret may be saved.
+                val typed = secret
                 scope.launch {
-                    val toTest = secret.ifBlank {
+                    val toTest = typed.ifBlank {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.publicSecret() }
                     }
                     // Test FIRST: a typo or being offline must not wipe a working saved secret and its cached mirror.
                     val r = vm.testPublic(toTest)
                     ok = r.status == com.tj.portfolio.net.PublicApi.Status.OK
                     result = r.message
-                    if (ok && secret.isNotBlank()) {
+                    if (ok && typed.isNotBlank()) {
                         val encrypted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            vm.setPublicSecret(secret)
+                            vm.setPublicSecret(typed)
                         }
                         saved = true; secret = ""
                         if (!encrypted) vm.toast("This tablet could not encrypt the secret, so it is kept for this session only")
