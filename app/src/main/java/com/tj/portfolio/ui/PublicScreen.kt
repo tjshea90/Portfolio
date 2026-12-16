@@ -34,6 +34,7 @@ const val BROKER_ALLY = 0
 const val BROKER_PUBLIC = 1
 const val BROKER_BOTH = 2
 
+@Composable
 private fun gainColor(v: Double, neutral: Color) = when {
     v > 0.005 -> greenText
     v < -0.005 -> redText
