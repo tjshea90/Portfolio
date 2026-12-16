@@ -12,8 +12,8 @@ Findings go to audits/2026-12-16/. Keep a change only if verified in code.
 - [x] R3 Review: ViewModel + Db lifecycle, concurrency, ANR, memory (helper agent) — audits/2026-12-16/viewmodel-db.md
 - [x] R4 Review: Compose screens (perf, accessibility, crash risks) (helper agent) — audits/2026-12-16/ui.md
 - [x] R5 Fix verified findings, with tests where possible — UI-1..6, UI-8, UI-9, VM 1-4, accounting V1-V6 (BoughtAfterSessionTest, PortfolioHistoryTest split-while-flat, DividendsTest missing month). Left: V7, UI-7, unverified report items
-- [ ] R6 Unit tests green on GitHub Actions
-- [ ] R7 Ship v9.7 (bump 116, ship.sh, GitHub full build, record-release), post the link
+- [x] R6 Unit tests green on GitHub Actions — tests.yml run 49845657916 (compiled and executed, not from cache)
+- [x] R7 Ship v9.7 (bump 116, GitHub full build run 49846792542 green incl. emulator smoke test, record-release) — https://github.com/tjshea90/Portfolio/releases/tag/v9.7 (ship.sh gate done by hand: no SDK in that container)
 
 ## AI Hub work order 2026-12-16 — "Portfolio 9.5" audit fixes -> v9.6 (Tj's answers: brokerage-style clean chart like Public app refreshing in real time; include 1D and 5D; graph shown by default; choose Ally, Public or both for ALL values and charts)
 
