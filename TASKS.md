@@ -1,5 +1,20 @@
 # TASKS — the current job
 
+## Tj's request, 2026-12-16 (his words) — thorough review
+
+> Do a thorough review of the portfolio app on my github and make any improvements
+
+Branch claude/portfolio-review-2026-12-16 (push.sh mirrors to main). No Android SDK download in this container (dl.google.com refused), so tests run on GitHub Actions.
+Findings go to audits/2026-12-16/. Keep a change only if verified in code.
+
+- [ ] R1 Review: Public API + secrets + Http + backups (security; never call an order endpoint)
+- [ ] R2 Review: ledger / dividends / history / quotes accuracy (helper agent)
+- [ ] R3 Review: ViewModel + Db lifecycle, concurrency, ANR, memory (helper agent)
+- [ ] R4 Review: Compose screens (perf, accessibility, crash risks) (helper agent)
+- [ ] R5 Fix verified findings, with tests where possible
+- [ ] R6 Unit tests green on GitHub Actions
+- [ ] R7 Ship v9.7 (bump 116, ship.sh, GitHub full build, record-release), post the link
+
 ## AI Hub work order 2026-12-16 — "Portfolio 9.5" audit fixes -> v9.6 (Tj's answers: brokerage-style clean chart like Public app refreshing in real time; include 1D and 5D; graph shown by default; choose Ally, Public or both for ALL values and charts)
 
 Branch claude/aihub-access-check-fg82hm (work) -> merge to claude/etf-research-claude-integration-um85ft. Builds on 3fd5ccb (v9.5).
@@ -15,7 +30,7 @@ Rule: keep a change only if verified in code; skipped items go under "Left out" 
 - [x] B3 sort menu check mark
 - [x] B1 Account-value graph: 1D 5D 1M 6M 1Y 5Y All, brokerage style, Ally | Public | Both from the existing chips, live tip, 1D/5D re-check every 30 s while the screen is on (PortfolioHistoryTest 11, ValueChartCardUiTest 2)
 - LEFT OUT (not confident / not worth it): A12 (double fundamentals - skipping needs tier 4 to always run), B2 (Settings collapse), keyboard-over-Save dialogs (needs a device check), keeping sold-out symbols' charts through the FULL purge, persisted Hide-graph flag
-- [ ] ship v9.6 (bump 115, ship.sh, GitHub build, record-release)
+- [x] ship v9.6 (bump 115, ship.sh, GitHub build, record-release) - Release v9.6 published 2026-12-16T05:03Z, BUILDLOG recorded
 
 ## Tj's request, 2026-12-16 (his words) — Public API integration
 
