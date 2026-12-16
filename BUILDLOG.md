@@ -55,3 +55,4 @@ ones, so `ship.sh` can always compute the next versionCode correctly.
 | v9.2 | code 111 | 2026-12-15T23:54Z | v9.2: keyboard inset, screenshot import memory limits, reader gesture gate, debounced Cash/refresh fields, dividends split tie-break, buy-fee snapshot, restore dialog lock, Finnhub key masking, API29 transfer text, RecentBodies cap, brace-scan cap, RSS formatter reuse
 | v9.3 | code 112 | 2026-12-16T00:31Z | v9.3: Public.com read-only connection test (Settings card, Keystore-encrypted secret, excluded from backups)
 | v9.4 | code 113 | 2026-12-16T01:16Z | v9.4: Public.com read-only view - positions, cash, buying power, open orders; Ally | Public | Both switch with combined totals
+| v9.5 | code 114 | 2026-12-16T01:44Z | v9.5: Public view gains Activity (90 days) and Tax lots sections
