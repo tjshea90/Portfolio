@@ -41,6 +41,25 @@ data class PublicSnapshot(val fetchedAt: Long, val accounts: List<PublicAccount>
     val cash: Double get() = accounts.sumOf { it.cash }
 }
 
+/** One row of an account's history (trade, dividend, deposit...). Public says rows can post late. */
+data class PublicTxn(
+    val accountId: String, val timestamp: String, val type: String, val subType: String,
+    val symbol: String, val side: String, val description: String,
+    val netAmount: Double, val quantity: Double, val fees: Double
+)
+
+data class PublicLot(
+    val accountId: String, val symbol: String, val company: String, val quantity: Double,
+    val cost: Double, val price: Double, val value: Double, val gain: Double,
+    val shortGain: Double, val longGain: Double
+)
+
+/** Account-wide unrealized tax-lot summary. */
+data class PublicLots(val accountId: String, val shortTerm: Double, val longTerm: Double, val total: Double, val lots: List<PublicLot>)
+
+/** Activity + tax lots, fetched only when those sections are opened. */
+data class PublicDetails(val fetchedAt: Long, val history: List<PublicTxn>, val lots: List<PublicLots>, val note: String)
+
 /**
  * Parsing and (de)serialisation of Public's JSON. Public sends every amount as a STRING and
  * documents almost nothing as nullable, so every read tolerates a missing, null, numeric or
@@ -177,5 +196,69 @@ object PublicParse {
                 } ?: emptyList()
             )
         })
+    } catch (e: Exception) { null }
+
+    fun history(json: String, accountId: String): Pair<List<PublicTxn>, String> {
+        val o = JSONObject(json)
+        val arr = o.optJSONArray("transactions") ?: JSONArray()
+        val rows = (0 until arr.length()).mapNotNull { i ->
+            val t = arr.optJSONObject(i) ?: return@mapNotNull null
+            PublicTxn(
+                accountId, str(t, "timestamp"), str(t, "type"), str(t, "subType"), str(t, "symbol").uppercase(),
+                str(t, "side"), str(t, "description"), num(t, "netAmount"), num(t, "quantity"), num(t, "fees")
+            )
+        }
+        return rows to str(o, "nextToken")
+    }
+
+    fun lots(json: String, accountId: String): PublicLots {
+        val o = JSONObject(json)
+        val arr = o.optJSONArray("lots") ?: JSONArray()
+        val lots = (0 until arr.length()).mapNotNull { i ->
+            val l = arr.optJSONObject(i) ?: return@mapNotNull null
+            val sym = str(l, "symbol")
+            if (sym.isBlank()) null else PublicLot(
+                accountId, sym.uppercase(), str(l, "companyName"), num(l, "quantity"), num(l, "costBasis"),
+                num(l, "currentPrice"), num(l, "currentValue"), num(l, "gainLoss"),
+                num(l, "shortTermGainLoss"), num(l, "longTermGainLoss")
+            )
+        }
+        return PublicLots(accountId, num(o, "shortTerm"), num(o, "longTerm"), num(o, "totalProfitLoss"), lots)
+    }
+
+    fun detailsToJson(d: PublicDetails): String = JSONObject().apply {
+        put("at", d.fetchedAt); put("note", d.note)
+        put("h", JSONArray().also { a -> d.history.forEach { t -> a.put(JSONObject().apply {
+            put("a", t.accountId); put("ts", t.timestamp); put("ty", t.type); put("st", t.subType); put("s", t.symbol)
+            put("sd", t.side); put("d", t.description); put("n", t.netAmount); put("q", t.quantity); put("f", t.fees)
+        }) } })
+        put("l", JSONArray().also { a -> d.lots.forEach { g -> a.put(JSONObject().apply {
+            put("a", g.accountId); put("st", g.shortTerm); put("lt", g.longTerm); put("t", g.total)
+            put("r", JSONArray().also { ra -> g.lots.forEach { l -> ra.put(JSONObject().apply {
+                put("s", l.symbol); put("c", l.company); put("q", l.quantity); put("co", l.cost); put("p", l.price)
+                put("v", l.value); put("g", l.gain); put("sg", l.shortGain); put("lg", l.longGain)
+            }) } })
+        }) } })
+    }.toString()
+
+    fun detailsFromJson(json: String): PublicDetails? = try {
+        val o = JSONObject(json)
+        val h = o.getJSONArray("h"); val l = o.getJSONArray("l")
+        PublicDetails(
+            o.getLong("at"),
+            (0 until h.length()).map { i -> h.getJSONObject(i).let { t ->
+                PublicTxn(t.getString("a"), t.optString("ts"), t.optString("ty"), t.optString("st"), t.optString("s"),
+                    t.optString("sd"), t.optString("d"), t.optDouble("n", 0.0), t.optDouble("q", 0.0), t.optDouble("f", 0.0))
+            } },
+            (0 until l.length()).map { i -> l.getJSONObject(i).let { g ->
+                val r = g.getJSONArray("r")
+                PublicLots(g.getString("a"), g.optDouble("st", 0.0), g.optDouble("lt", 0.0), g.optDouble("t", 0.0),
+                    (0 until r.length()).map { j -> r.getJSONObject(j).let { x ->
+                        PublicLot(g.getString("a"), x.optString("s"), x.optString("c"), x.optDouble("q", 0.0), x.optDouble("co", 0.0),
+                            x.optDouble("p", 0.0), x.optDouble("v", 0.0), x.optDouble("g", 0.0), x.optDouble("sg", 0.0), x.optDouble("lg", 0.0))
+                    } })
+            } },
+            o.optString("note")
+        )
     } catch (e: Exception) { null }
 }

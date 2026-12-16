@@ -1,6 +1,9 @@
 package com.tj.portfolio.net
 
 import com.tj.portfolio.data.PublicAccount
+import com.tj.portfolio.data.PublicDetails
+import com.tj.portfolio.data.PublicLots
+import com.tj.portfolio.data.PublicTxn
 import com.tj.portfolio.data.PublicParse
 import com.tj.portfolio.data.PublicSnapshot
 import kotlinx.coroutines.Dispatchers
@@ -118,6 +121,51 @@ object PublicApi {
             } catch (e: Throwable) {
                 if (Http.isTlsFailure(e)) SnapshotResult(null, Status.TLS, "This tablet does not trust Public's security certificate.")
                 else SnapshotResult(null, Status.OFFLINE, "Could not reach Public: ${e.message ?: "no connection"}.")
+            }
+        }
+
+    class DetailsResult(val details: PublicDetails?, val message: String)
+
+    private const val MAX_HISTORY = 150
+    private const val MAX_LOTS = 400
+
+    /**
+     * Last 90 days of history (one page per account) and unrealized tax lots. Only called when
+     * the Activity or Tax lots section is opened. A section that fails (e.g. the secret lacks
+     * the read scope for it) is reported in [DetailsResult.message]; the other still shows.
+     */
+    suspend fun details(secret: String, accounts: List<PublicAccount>, now: Long = System.currentTimeMillis()): DetailsResult =
+        withContext(Dispatchers.IO) {
+            try {
+                val (token, fail) = mint(secret.trim())
+                if (token == null) return@withContext DetailsResult(null, fail!!.message)
+                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                val start = java.net.URLEncoder.encode(fmt.format(java.util.Date(now - 90L * 86_400_000L)), "UTF-8")
+                val end = java.net.URLEncoder.encode(fmt.format(java.util.Date(now)), "UTF-8")
+                val hist = ArrayList<PublicTxn>()
+                val lots = ArrayList<PublicLots>()
+                val problems = LinkedHashSet<String>()
+                for (a in accounts) {
+                    val id = java.net.URLEncoder.encode(a.id, "UTF-8")
+                    val h = call("GET", "/userapigateway/trading/$id/history?start=$start&end=$end&pageSize=100", token, null)
+                    if (h.code in 200..299) {
+                        runCatching { PublicParse.history(h.body, a.id).first }.getOrNull()?.let { hist += it }
+                            ?: problems.add("history could not be read")
+                    } else problems.add("history unavailable (HTTP ${h.code})")
+                    val l = call("GET", "/userapigateway/trading/$id/taxlots/unrealized", token, null)
+                    if (l.code in 200..299) {
+                        runCatching { PublicParse.lots(l.body, a.id) }.getOrNull()?.let { lots += it }
+                            ?: problems.add("tax lots could not be read")
+                    } else problems.add("tax lots unavailable (HTTP ${l.code})")
+                }
+                val sorted = hist.sortedByDescending { it.timestamp }.take(MAX_HISTORY)
+                val capped = lots.map { it.copy(lots = it.lots.take(MAX_LOTS)) }
+                DetailsResult(PublicDetails(now, sorted, capped, problems.joinToString("; ")), problems.joinToString("; "))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                DetailsResult(null, "Could not reach Public: ${e.message ?: "no connection"}.")
             }
         }
 

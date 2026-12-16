@@ -142,6 +142,14 @@ data class PublicState(
 )
 
 private const val PUBLIC_STALE_MS = 5 * 60_000L
+private const val PUBLIC_DETAILS_STALE_MS = 30 * 60_000L
+
+/** Activity + tax lots (loaded when those sections open). */
+data class PublicDetailsState(
+    val loading: Boolean = false,
+    val details: com.tj.portfolio.data.PublicDetails? = null,
+    val error: String? = null
+)
 
 data class UiState(
     val rows: List<Row> = emptyList(),
@@ -2007,6 +2015,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     /** Public brokerage mirror. Declared above init (checkinit.py); nothing here runs at start-up. */
     private val _public = MutableStateFlow(PublicState())
     val publicState: StateFlow<PublicState> = _public.asStateFlow()
+    private val _publicDetails = MutableStateFlow(PublicDetailsState())
+    val publicDetails: StateFlow<PublicDetailsState> = _publicDetails.asStateFlow()
     private var publicJob: kotlinx.coroutines.Job? = null
 
     private val _toast = MutableStateFlow<String?>(null)
@@ -3392,13 +3402,38 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Loads cached Activity/Tax lots, and refreshes them when older than 30 minutes or [force]d. */
+    fun loadPublicDetails(force: Boolean = false) {
+        if (_publicDetails.value.loading) return
+        viewModelScope.launch {
+            val cached = _publicDetails.value.details ?: withContext(Dispatchers.IO) {
+                db.get(Keys.PUBLIC_DETAILS).takeIf { it.isNotBlank() }?.let { PublicParse.detailsFromJson(it) }
+            }
+            _publicDetails.value = _publicDetails.value.copy(details = cached)
+            val fresh = cached != null && System.currentTimeMillis() - cached.fetchedAt < PUBLIC_DETAILS_STALE_MS
+            val accounts = _public.value.snapshot?.accounts
+            if ((fresh && !force) || accounts.isNullOrEmpty()) return@launch
+            _publicDetails.value = _publicDetails.value.copy(loading = true, error = null)
+            val secret = withContext(Dispatchers.IO) { publicSecret() }
+            val r = if (secret.isBlank()) null else PublicApi.details(secret, accounts)
+            val d = r?.details
+            if (d != null) withContext(Dispatchers.IO) { db.set(Keys.PUBLIC_DETAILS, PublicParse.detailsToJson(d)) }
+            _publicDetails.value = PublicDetailsState(
+                loading = false, details = d ?: cached,
+                error = r?.message?.ifBlank { null } ?: if (r == null) "Public is not connected." else null
+            )
+        }
+    }
+
     /** After the secret is saved or removed in Settings. */
     fun publicSecretChanged() {
         if (publicSecret().isBlank()) {
-            db.set(Keys.PUBLIC_SNAPSHOT, "")
+            db.set(Keys.PUBLIC_SNAPSHOT, ""); db.set(Keys.PUBLIC_DETAILS, "")
             _public.value = PublicState(loaded = true)
+            _publicDetails.value = PublicDetailsState()
         } else {
-            db.set(Keys.PUBLIC_SNAPSHOT, "")   // a new secret may be another account
+            db.set(Keys.PUBLIC_SNAPSHOT, ""); db.set(Keys.PUBLIC_DETAILS, "")   // a new secret may be another account
+            _publicDetails.value = PublicDetailsState()
             _public.value = _public.value.copy(connected = true, snapshot = null, error = null)
         }
     }
