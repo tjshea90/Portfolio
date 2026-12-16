@@ -21,6 +21,9 @@ object PublicApi {
     private const val TOKEN_PATH = "/userapiauthservice/personal/access-tokens"
     private const val ACCOUNTS_PATH = "/userapigateway/trading/account"
 
+    /** Used only when the Keystore cannot encrypt: the secret then lives for this session only. */
+    @Volatile internal var sessionSecret: String? = null
+
     enum class Status { OK, KEY_REJECTED, RATE_LIMITED, TLS, OFFLINE, SERVER, UNEXPECTED }
 
     data class TestResult(val status: Status, val message: String, val accounts: Int = -1)

@@ -3318,6 +3318,25 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun claudeKey() = db.get(Keys.CLAUDE_KEY)
     fun finnhubKey() = db.get(Keys.FINNHUB_KEY)
+
+    /** The saved Public secret (decrypted), or "" if none / it no longer decrypts. */
+    fun publicSecret(): String {
+        PublicApi.sessionSecret?.let { return it }
+        val box = db.get(Keys.PUBLIC_SECRET)
+        return if (box.isBlank()) "" else com.tj.portfolio.util.SecretBox.decrypt(box).orEmpty()
+    }
+
+    /** Saves encrypted. Returns false when the Keystore failed (kept for this session only). */
+    fun setPublicSecret(secret: String): Boolean {
+        val s = secret.trim()
+        PublicApi.sessionSecret = null
+        if (s.isEmpty()) { db.set(Keys.PUBLIC_SECRET, ""); return true }
+        val box = com.tj.portfolio.util.SecretBox.encrypt(s)
+        return if (box != null) { db.set(Keys.PUBLIC_SECRET, box); true }
+        else { db.set(Keys.PUBLIC_SECRET, ""); PublicApi.sessionSecret = s; false }
+    }
+
+    suspend fun testPublic(secret: String) = PublicApi.test(secret)
     fun model() = db.get(Keys.CLAUDE_MODEL, "").ifBlank { Claude.DEFAULT_MODEL }
 
     fun modelChosen() = db.get(Keys.CLAUDE_MODEL).isNotBlank()
