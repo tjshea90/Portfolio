@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -131,7 +132,10 @@ fun PortfolioScreen(
                         SORT_SYMBOL to "Symbol"
                     ).forEach { (mode, label) ->
                         DropdownMenuItem(
-                            text = { Text(if (vm.sortMode == mode) "$label  *" else label) },
+                            text = { Text(label) },
+                            trailingIcon = if (vm.sortMode == mode) {
+                                { Icon(Icons.Filled.Check, contentDescription = "Selected") }
+                            } else null,
                             onClick = { vm.setSort(mode); sortMenu = false }
                         )
                     }
