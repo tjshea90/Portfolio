@@ -1,9 +1,13 @@
 package com.tj.portfolio
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.tj.portfolio.data.ChartPoint
+import com.tj.portfolio.data.ChartRange
+import com.tj.portfolio.data.ChartSeries
 import com.tj.portfolio.data.Txn
 import com.tj.portfolio.data.TxnType
 import com.tj.portfolio.ui.BROKER_ALLY
@@ -35,10 +39,21 @@ class ValueChartCardUiTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
     }
 
+    /** The chart cache is private; a test puts a fresh series in it the way a finished fetch would. */
+    @Suppress("UNCHECKED_CAST")
+    private fun giveChart(vm: PortfolioViewModel, s: ChartSeries) {
+        val f = PortfolioViewModel::class.java.getDeclaredField("_charts").apply { isAccessible = true }
+        val flow = f.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<Map<String, ChartSeries>>
+        flow.value = flow.value + (vm.chartKey(s.symbol, s.range) to s)
+    }
+
     @Test fun cardShowsItsHeaderAndTheHideToggleWorks() {
         val vm = vm()
+        val t = System.currentTimeMillis() / 1000L
+        giveChart(vm, ChartSeries("AAPL", ChartRange.D1, listOf(ChartPoint(t - 600, 100.0), ChartPoint(t - 300, 101.0), ChartPoint(t, 102.0)),
+            baseline = 99.0, fetched = System.currentTimeMillis()))
         rule.setContent { PortfolioTheme(dark = false) { ValueChartCard(vm, BROKER_ALLY, txns, 1000.0, mapOf("AAPL" to 100.0)) } }
-        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("ACCOUNT VALUE").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("ACCOUNT VALUE").assertExists()
         rule.onNodeWithText("Hide graph").performClick()
         rule.onNodeWithText("Show graph").assertExists()
