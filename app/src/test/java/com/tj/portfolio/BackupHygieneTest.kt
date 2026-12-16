@@ -55,6 +55,12 @@ class BackupHygieneTest {
         assertFalse(json.contains(Keys.PUBLIC_SECRET))
     }
 
+    @Test fun publicSnapshotIsNeverExported() {
+        db.set(Keys.PUBLIC_SNAPSHOT, "{\"marker\":\"pubsnap-marker-123\"}")
+        db.set(Keys.CASH_OVERRIDE, "5")
+        assertFalse(db.exportJson().contains("pubsnap-marker-123"))
+    }
+
     @After fun tearDown() { db.close(); ctx.deleteDatabase(Db.DB_NAME) }
 
     /** Every key that answers "when did THIS device last do something". */
