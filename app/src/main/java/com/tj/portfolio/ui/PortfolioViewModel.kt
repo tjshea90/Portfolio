@@ -2018,6 +2018,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     private val _publicDetails = MutableStateFlow(PublicDetailsState())
     val publicDetails: StateFlow<PublicDetailsState> = _publicDetails.asStateFlow()
     private var publicJob: kotlinx.coroutines.Job? = null
+    private var publicDetailsJob: kotlinx.coroutines.Job? = null
+    /** Bumped whenever the Public secret changes, so an older request can't write the old account's data back. */
+    private var publicEpoch = 0
 
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
@@ -3387,11 +3390,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     /** One refresh at a time; a failure keeps the last snapshot and says why. */
     fun refreshPublic() {
         if (publicJob?.isActive == true) return
+        val epoch = publicEpoch
         publicJob = viewModelScope.launch {
             val secret = withContext(Dispatchers.IO) { publicSecret() }
+            if (epoch != publicEpoch) return@launch
             if (secret.isBlank()) { _public.value = _public.value.copy(connected = false); return@launch }
             _public.value = _public.value.copy(connected = true, refreshing = true)
             val r = PublicApi.snapshot(secret)
+            if (epoch != publicEpoch) return@launch
             val snap = r.snapshot
             if (snap != null) {
                 withContext(Dispatchers.IO) { db.set(Keys.PUBLIC_SNAPSHOT, PublicParse.toJson(snap)) }
@@ -3404,8 +3410,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Loads cached Activity/Tax lots, and refreshes them when older than 30 minutes or [force]d. */
     fun loadPublicDetails(force: Boolean = false) {
-        if (_publicDetails.value.loading) return
-        viewModelScope.launch {
+        if (_publicDetails.value.loading || publicDetailsJob?.isActive == true) return
+        val epoch = publicEpoch
+        publicDetailsJob = viewModelScope.launch {
             val cached = _publicDetails.value.details ?: withContext(Dispatchers.IO) {
                 db.get(Keys.PUBLIC_DETAILS).takeIf { it.isNotBlank() }?.let { PublicParse.detailsFromJson(it) }
             }
@@ -3416,6 +3423,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             _publicDetails.value = _publicDetails.value.copy(loading = true, error = null)
             val secret = withContext(Dispatchers.IO) { publicSecret() }
             val r = if (secret.isBlank()) null else PublicApi.details(secret, accounts)
+            if (epoch != publicEpoch) return@launch
             val d = r?.details
             if (d != null) withContext(Dispatchers.IO) { db.set(Keys.PUBLIC_DETAILS, PublicParse.detailsToJson(d)) }
             _publicDetails.value = PublicDetailsState(
@@ -3427,6 +3435,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     /** After the secret is saved or removed in Settings. */
     fun publicSecretChanged() {
+        publicEpoch++
+        publicJob?.cancel(); publicDetailsJob?.cancel()
         if (publicSecret().isBlank()) {
             db.set(Keys.PUBLIC_SNAPSHOT, ""); db.set(Keys.PUBLIC_DETAILS, "")
             _public.value = PublicState(loaded = true)
