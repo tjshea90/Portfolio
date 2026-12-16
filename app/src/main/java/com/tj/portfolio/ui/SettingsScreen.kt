@@ -217,6 +217,9 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             })
         }
 
+        SectionHeader("Public brokerage (optional)")
+        PublicCard(vm)
+
         SectionHeader("Market data")
         OutlinedTextField(
             value = finnhubKey,
@@ -1219,4 +1222,78 @@ private fun DebouncedCommit(value: String, commit: (String) -> Unit) {
     DisposableEffect(Unit) {
         onDispose { if (latest != last[0]) { last[0] = latest; commitNow(latest) } }
     }
+}
+
+
+/**
+ * Connect the app to a Public.com account, READ-ONLY. This step only tests the connection;
+ * the app never places an order. The secret is encrypted with a Keystore key on this device
+ * and is left out of every backup.
+ */
+@Composable
+private fun PublicCard(vm: PortfolioViewModel) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var saved by remember { mutableStateOf(false) }
+    var secret by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var ok by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.publicSecret().isNotBlank() }
+    }
+    OutlinedTextField(
+        value = secret,
+        onValueChange = { secret = it.trim() },
+        label = { Text(if (saved) "Public secret (saved - paste to replace)" else "Public API secret") },
+        singleLine = true,
+        visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None
+            else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
+        modifier = Modifier.fillMaxWidth()
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            enabled = !busy && (secret.isNotBlank() || saved),
+            onClick = {
+                busy = true; result = null
+                scope.launch {
+                    val toTest = secret.ifBlank {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.publicSecret() }
+                    }
+                    if (secret.isNotBlank()) {
+                        val encrypted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            vm.setPublicSecret(secret)
+                        }
+                        saved = true; secret = ""
+                        if (!encrypted) vm.toast("This tablet could not encrypt the secret, so it is kept for this session only")
+                    }
+                    val r = vm.testPublic(toTest)
+                    ok = r.status == com.tj.portfolio.net.PublicApi.Status.OK
+                    result = r.message
+                    busy = false
+                }
+            }
+        ) { Text(if (busy) "Testing..." else "Save and test connection") }
+        if (saved) TextButton(
+            enabled = !busy,
+            onClick = {
+                scope.launch {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.setPublicSecret("") }
+                    saved = false; secret = ""; result = "Secret removed from this device."; ok = false
+                }
+            }
+        ) { Text("Remove", color = redText) }
+    }
+    result?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = if (ok) accentText else redText)
+    }
+    Text(
+        "Read-only: this app never places orders. A Public secret can trade if misused, so keep " +
+            "it private. It is encrypted on this device and left out of every backup, so you " +
+            "paste it again after a reinstall. This step only tests the connection.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
