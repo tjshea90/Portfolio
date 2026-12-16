@@ -1,5 +1,20 @@
 # TASKS — the current job
 
+## AI Hub work order 2026-12-16 — "Portfolio 9.5" audit fixes -> v9.6 (Tj's answers: brokerage-style clean chart like Public app refreshing in real time; include 1D and 5D; graph shown by default; choose Ally, Public or both for ALL values and charts)
+
+Branch claude/aihub-access-check-fg82hm (work) -> merge to claude/etf-research-claude-integration-um85ft. Builds on 3fd5ccb (v9.5).
+Rule: keep a change only if verified in code; skipped items go under "Left out" in the final message.
+
+- [ ] A1 duplicate LazyColumn keys (DividendsScreen 172/227, PublicScreen 139/172/267) + tests
+- [ ] A2 Public "Save and test": test first, save only on OK; fix both texts
+- [ ] A3 Public secret change cancels in-flight Public jobs (epoch fence)
+- [ ] A4 Public details: all-fail keeps cache; TLS message
+- [ ] A5 Public activity pagination up to 150
+- [ ] A6 WebView onRenderProcessGone
+- [ ] A7-A11 small fixes (Public ago ticks, readout height at font scale, overdue 'today', tap targets, API import epoch dates)
+- [ ] B1 Portfolio value graph (1D 5D 1M 6M 1Y 5Y All; Ally/Public/Both source choice) - scope decided after reading the code
+- [ ] ship v9.6
+
 ## Tj's request, 2026-12-16 (his words) — Public API integration
 
 > I want the public api integration.
