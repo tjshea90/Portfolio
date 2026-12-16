@@ -2,6 +2,7 @@ package com.tj.portfolio.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,6 +92,105 @@ fun CombinedCard(allyValue: Double?, allyDay: Double?, vm: PortfolioViewModel) {
 /** The Public brokerage mirror: read-only. Nothing here can place or change an order. */
 @Composable
 fun PublicScreen(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
+    var section by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("Holdings", "Activity", "Tax lots").forEachIndexed { i, label ->
+                FilterChip(selected = section == i, onClick = { section = i }, label = { Text(label) })
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            if (section == 0) PublicHoldings(vm, onOpen) else PublicDetailsList(vm, section == 1)
+        }
+    }
+}
+
+@Composable
+private fun PublicDetailsList(vm: PortfolioViewModel, activity: Boolean) {
+    val st by vm.publicDetails.collectAsState()
+    val pub by vm.publicState.collectAsState()
+    LaunchedEffect(pub.snapshot != null) { if (pub.snapshot != null) vm.loadPublicDetails() }
+    val names = pub.snapshot?.accounts?.associate { it.id to it.label } ?: emptyMap()
+    val d = st.details
+    Refreshable(refreshing = st.loading, onRefresh = { vm.loadPublicDetails(force = true) }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+            item {
+                Text(
+                    when {
+                        st.loading && d == null -> "Loading from Public..."
+                        d == null -> st.error ?: "Pull down to load."
+                        else -> "Updated ${ago(d.fetchedAt)}" + (if (st.loading) " · refreshing..." else "")
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                st.error?.let { if (d != null) Text("Some data is missing: $it", color = redText, fontSize = 12.sp) }
+                if (activity) Text(
+                    "Last 90 days (up to 150 rows). Public can post fills late, so the newest rows may lag.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            if (d != null && activity) {
+                if (d.history.isEmpty()) item { Text("No activity in the last 90 days.") }
+                items(d.history, key = { "${it.accountId}:${it.timestamp}:${it.type}:${it.symbol}:${it.netAmount}:${it.quantity}" }) { t ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                listOf(t.type, t.subType, t.side, t.symbol).filter { it.isNotBlank() }.joinToString(" "),
+                                fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                t.timestamp.take(10) + (names[t.accountId]?.let { " · $it" } ?: "") +
+                                    (if (t.quantity != 0.0) " · ${Fmt.exact(t.quantity)} sh" else ""),
+                                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(Fmt.usdSigned(t.netAmount), color = gainColor(t.netAmount, MaterialTheme.colorScheme.onSurface))
+                    }
+                }
+            }
+            if (d != null && !activity) {
+                if (d.lots.isEmpty()) item { Text("No tax-lot data available.") }
+                d.lots.forEach { g ->
+                    item(key = "lh:${g.accountId}") {
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(names[g.accountId] ?: "Account", fontWeight = FontWeight.SemiBold)
+                                Text("Unrealized total " + Fmt.usdSigned(g.total), color = gainColor(g.total, MaterialTheme.colorScheme.onSurface))
+                                Text(
+                                    "Short-term " + Fmt.usdSigned(g.shortTerm) + " · Long-term " + Fmt.usdSigned(g.longTerm),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    items(g.lots, key = { "l:${g.accountId}:${it.symbol}:${it.quantity}:${it.cost}" }) { l ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(l.symbol, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    Fmt.exact(l.quantity) + " sh · cost " + Fmt.usd(l.cost),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                                Text(Fmt.usd(l.value))
+                                Text(Fmt.usdSigned(l.gain), fontSize = 12.sp, color = gainColor(l.gain, MaterialTheme.colorScheme.onSurfaceVariant))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicHoldings(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
     val pub by vm.publicState.collectAsState()
     val snap = pub.snapshot
     Refreshable(refreshing = pub.refreshing, onRefresh = { vm.refreshPublic() }) {
@@ -121,8 +221,9 @@ fun PublicScreen(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
             snap?.accounts?.forEach { acct -> accountItems(acct, onOpen) }
             item {
                 Text(
-                    "Read-only mirror from Public. It is kept separate from your Ally ledger and is " +
-                        "not in your backups.",
+                    "Read-only mirror of Public's own figures as of the time shown. Public's totals move " +
+                        "with its live prices and can differ by a few dollars between screens or from this " +
+                        "view. It is kept separate from your Ally ledger and is not in your backups.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp)
