@@ -3397,7 +3397,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         if (publicSecret().isBlank()) {
             db.set(Keys.PUBLIC_SNAPSHOT, "")
             _public.value = PublicState(loaded = true)
-        } else _public.value = _public.value.copy(connected = true)
+        } else {
+            db.set(Keys.PUBLIC_SNAPSHOT, "")   // a new secret may be another account
+            _public.value = _public.value.copy(connected = true, snapshot = null, error = null)
+        }
     }
     fun model() = db.get(Keys.CLAUDE_MODEL, "").ifBlank { Claude.DEFAULT_MODEL }
 
