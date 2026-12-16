@@ -114,6 +114,7 @@ fun PublicScreen(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
 private fun PublicDetailsList(vm: PortfolioViewModel, activity: Boolean) {
     val st by vm.publicDetails.collectAsState()
     val pub by vm.publicState.collectAsState()
+    val now = rememberTickingNow()
     LaunchedEffect(pub.snapshot != null) { if (pub.snapshot != null) vm.loadPublicDetails() }
     val names = pub.snapshot?.accounts?.associate { it.id to it.label } ?: emptyMap()
     val d = st.details
@@ -194,6 +195,7 @@ private fun PublicDetailsList(vm: PortfolioViewModel, activity: Boolean) {
 @Composable
 private fun PublicHoldings(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
     val pub by vm.publicState.collectAsState()
+    val now = rememberTickingNow()
     val snap = pub.snapshot
     Refreshable(refreshing = pub.refreshing, onRefresh = { vm.refreshPublic() }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
