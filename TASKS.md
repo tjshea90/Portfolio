@@ -6,7 +6,7 @@
 
 Decisions already given by Tj (2026-12-15): view-only (trading later, only if asked); secret stays encrypted on the tablet and survives app updates; Phase 0 test with his real key is OK; Public and Ally shown separately with a switch to combine for totals. Plan: the "Public API plan" section 5 of the AI Hub report (Keystore AES-GCM secret, `Http.request`, `pub:` snapshots, chips All|Ally|Public in Holdings).
 
-- [ ] P0 Settings card: paste Public secret (masked), Test connection (reports TLS / 401 / 429 / OK), saved encrypted, excluded from backups
+- [x] P0 (v9.3, BackupHygieneTest.publicSecretIsNeverExported) Settings card: paste Public secret (masked), Test connection (reports TLS / 401 / 429 / OK), saved encrypted, excluded from backups
 - [ ] P0b Tj taps Test connection on the tablet and tells Claude the result (decides whether api.public.com is trusted by Android 10's 2021 cert store)
 - [ ] P1 Read-only mirror: accounts + portfolio/v2 (positions, cash, buying power, open orders), Public chip in Holdings, All|Ally|Public switch with combined totals
 - [ ] P2 History / tax lots; P3 Yahoo polling of Public symbols
