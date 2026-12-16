@@ -9,7 +9,8 @@ Decisions already given by Tj (2026-12-15): view-only (trading later, only if as
 - [x] P0 (v9.3, BackupHygieneTest.publicSecretIsNeverExported) Settings card: paste Public secret (masked), Test connection (reports TLS / 401 / 429 / OK), saved encrypted, excluded from backups
 - [x] P0b (Tj: connected, found both accounts) Tj taps Test connection on the tablet and tells Claude the result (decides whether api.public.com is trusted by Android 10's 2021 cert store)
 - [x] P1 (v9.4, PublicParseTest + BackupHygieneTest.publicSnapshotIsNeverExported) Read-only mirror: accounts + portfolio/v2 (positions, cash, buying power, open orders), Public chip in Holdings, All|Ally|Public switch with combined totals
-- [ ] P2 History / tax lots; P3 Yahoo polling of Public symbols
+- [x] P2 (v9.5, PublicParseTest) Activity (90 days) + Tax lots in the Public view, loaded when opened
+- [ ] P3 Yahoo polling of Public symbols - DELIBERATELY NOT BUILT: Tj finds Public figures already confusing (they move with Public live/extended-hours prices); a second valuation would add to that. Revisit only if asked.
 
 ## AI Hub work order 2026-12-15 — "Portfolio 9.1" audit fixes -> v9.2 (Tj answered: view-only Public, secret stays on tablet, ship what is well planned)
 

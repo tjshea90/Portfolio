@@ -78,4 +78,30 @@ class PublicParseTest {
         assertNull(PublicParse.fromJson("not json"))
         assertTrue(runCatching { PublicParse.accountList("{}") }.getOrNull()!!.isEmpty())
     }
+
+    @Test fun historyParsesStringAmountsAndKeepsPageToken() {
+        val j = """{"transactions":[
+          {"timestamp":"2026-05-01T14:00:00Z","id":"1","type":"TRADE","side":"BUY","symbol":"voo","netAmount":"-500.10","quantity":"1.5","fees":"0"},
+          {"timestamp":"2026-05-02T14:00:00Z","type":"MONEY_MOVEMENT","subType":"DEPOSIT","netAmount":"100"}],
+          "nextToken":"abc","pageSize":2}"""
+        val (rows, next) = PublicParse.history(j, "A1")
+        assertEquals(2, rows.size)
+        assertEquals("VOO", rows[0].symbol)
+        assertEquals(-500.10, rows[0].netAmount, 1e-9)
+        assertEquals(100.0, rows[1].netAmount, 1e-9)
+        assertEquals("abc", next)
+    }
+
+    @Test fun taxLotsParseAndRoundTrip() {
+        val j = """{"asOf":"2026-05-01","shortTerm":"10.5","longTerm":"-3","totalProfitLoss":"7.5",
+          "lots":[{"symbol":"aapl","companyName":"Apple","quantity":"2","costBasis":"300","currentPrice":"170",
+                   "currentValue":"340","gainLoss":"40","shortTermGainLoss":"40","longTermGainLoss":"0","details":null,"lotSelectionId":null},
+                  {"quantity":"1"}]}"""
+        val g = PublicParse.lots(j, "A1")
+        assertEquals(1, g.lots.size)                 // the symbol-less lot is dropped
+        assertEquals(7.5, g.total, 1e-9)
+        assertEquals(40.0, g.lots[0].gain, 1e-9)
+        val d = com.tj.portfolio.data.PublicDetails(5L, PublicParse.history("""{"transactions":[{"symbol":"X","netAmount":"1"}]}""", "A1").first, listOf(g), "note")
+        assertEquals(d, PublicParse.detailsFromJson(PublicParse.detailsToJson(d)))
+    }
 }
