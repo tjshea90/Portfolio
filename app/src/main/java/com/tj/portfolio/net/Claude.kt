@@ -261,7 +261,7 @@ say so in notes. Numbers must not contain commas or currency symbols."""
             // ANY date that does not parse is estimated, not only a missing one (A-L6): "Sep 15"
             // with no year used to become today with no "date estimated" note, which is also
             // what routes a re-import through the date-independent duplicate check.
-            val parsedDate = Fmt.parseDate(dateStr)
+            val parsedDate = Fmt.parseDate(dateStr) ?: ClaudeBridge.epochDate(o.opt("date"))   // epoch numbers are real dates (as in the file import)
             val date = parsedDate ?: Fmt.todayMs()
             val note = o.optString("note").ifBlank { null }
             out.add(

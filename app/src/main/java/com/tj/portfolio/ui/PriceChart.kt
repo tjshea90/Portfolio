@@ -1116,7 +1116,9 @@ private fun ChartReadout(
     val withYear = remember(s) { spansMoreThanAYear(s) }
 
     Row(
-        Modifier.fillMaxWidth().height(READOUT_HEIGHT.dp),
+        // Scaled with the font: at the tablet's 1.2 scale the 21sp line is 25dp, taller than 22dp.
+        // A constant per font scale, so the row still never changes height between resting and scrubbing.
+        Modifier.fillMaxWidth().height((READOUT_HEIGHT * androidx.compose.ui.platform.LocalDensity.current.fontScale).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (point == null) {
