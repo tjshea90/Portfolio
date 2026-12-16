@@ -222,6 +222,9 @@ private fun PublicHoldings(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            if (snap != null) item(key = "value-chart") {
+                ValueChartCard(vm, BROKER_PUBLIC, emptyList(), null, emptyMap(), Modifier.padding(horizontal = 0.dp))
+            }
             snap?.accounts?.forEach { acct -> accountItems(acct, onOpen) }
             item {
                 Text(

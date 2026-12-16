@@ -53,7 +53,9 @@ fun PortfolioScreen(
     state: UiState,
     onOpen: (String) -> Unit,
     onOpenNews: (String) -> Unit,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    /** Which accounts the value graph draws: [BROKER_ALLY] or [BROKER_BOTH] (the Public view has its own). */
+    chartSource: Int = BROKER_ALLY
 ) {
     var sortMenu by remember { mutableStateOf(false) }
     var pending by rememberSaveable(stateSaver = PendingAction.Saver) { mutableStateOf<PendingAction?>(null) }
@@ -185,6 +187,13 @@ fun PortfolioScreen(
                     onTogglePl = { vm.togglePlMode() },
                     refreshing = state.pulling(PULL_PRICES)
                 )
+            }
+
+            item(key = "value-chart") {
+                val prices = remember(rows) {
+                    rows.mapNotNull { r -> r.quote?.price?.takeIf { it > 0.0 }?.let { r.symbol.uppercase() to it } }.toMap()
+                }
+                ValueChartCard(vm, chartSource, state.txns, state.totals?.totalEquity, prices)
             }
 
             item {

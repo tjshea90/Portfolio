@@ -102,7 +102,7 @@ private fun HoldingsWithPublic(
         if (view == BROKER_BOTH) CombinedCard(state.totals?.totalEquity, state.totals?.dayGain, vm)
         Box(Modifier.weight(1f)) {
             if (view == BROKER_PUBLIC) PublicScreen(vm, onOpen)
-            else PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch)
+            else PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch, chartSource = view)
         }
     }
 }
