@@ -3444,7 +3444,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             db.set(Keys.PUBLIC_SNAPSHOT, ""); db.set(Keys.PUBLIC_DETAILS, "")   // a new secret may be another account
             _publicDetails.value = PublicDetailsState()
-            _public.value = _public.value.copy(connected = true, snapshot = null, error = null)
+            _public.value = _public.value.copy(connected = true, snapshot = null, error = null, refreshing = false)
         }
     }
     fun model() = db.get(Keys.CLAUDE_MODEL, "").ifBlank { Claude.DEFAULT_MODEL }
