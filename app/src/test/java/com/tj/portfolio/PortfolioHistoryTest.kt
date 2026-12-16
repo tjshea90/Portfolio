@@ -86,7 +86,8 @@ class PortfolioHistoryTest {
         assertTrue(none.points.isEmpty() || none.points.all { it.close.isFinite() && it.close > 0 })
         assertTrue(none.partial)
         val flat = build(t, s, fallback = mapOf("BBB" to 50.0))
-        assertEquals(listOf(1000.0 + 500.0, 1100.0 + 500.0, 1200.0 + 500.0).map { it }, values(flat))
+        // cash 1000 + AAA 10 x (50, 60, 70) + BBB held flat at 10 x 50
+        assertEquals(listOf(2000.0, 2100.0, 2200.0), values(flat))
         assertTrue(flat.partial)
     }
 
