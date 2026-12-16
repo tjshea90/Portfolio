@@ -1227,8 +1227,8 @@ private fun DebouncedCommit(value: String, commit: (String) -> Unit) {
 
 
 /**
- * Connect the app to a Public.com account, READ-ONLY. This step only tests the connection;
- * the app never places an order. The secret is encrypted with a Keystore key on this device
+ * Connect the app to a Public.com account, READ-ONLY. The secret is saved only if the
+ * connection test succeeds; the app never places an order. The secret is encrypted with a Keystore key on this device
  * and is left out of every backup.
  */
 @Composable
@@ -1263,16 +1263,17 @@ private fun PublicCard(vm: PortfolioViewModel) {
                     val toTest = secret.ifBlank {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.publicSecret() }
                     }
-                    if (secret.isNotBlank()) {
+                    // Test FIRST: a typo or being offline must not wipe a working saved secret and its cached mirror.
+                    val r = vm.testPublic(toTest)
+                    ok = r.status == com.tj.portfolio.net.PublicApi.Status.OK
+                    result = r.message
+                    if (ok && secret.isNotBlank()) {
                         val encrypted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             vm.setPublicSecret(secret)
                         }
                         saved = true; secret = ""
                         if (!encrypted) vm.toast("This tablet could not encrypt the secret, so it is kept for this session only")
                     }
-                    val r = vm.testPublic(toTest)
-                    ok = r.status == com.tj.portfolio.net.PublicApi.Status.OK
-                    result = r.message
                     busy = false
                 }
             }
@@ -1293,7 +1294,7 @@ private fun PublicCard(vm: PortfolioViewModel) {
     Text(
         "Read-only: this app never places orders. A Public secret can trade if misused, so keep " +
             "it private. It is encrypted on this device and left out of every backup, so you " +
-            "paste it again after a reinstall. This step only tests the connection.",
+            "paste it again after a reinstall. The secret is saved only if the test succeeds.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
