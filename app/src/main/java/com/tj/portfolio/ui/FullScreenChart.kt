@@ -99,7 +99,8 @@ fun FullScreenChart(
     compareOffered: Boolean = false,
     compareOn: Boolean = false,
     compareLoading: Boolean = false,
-    onToggleCompare: () -> Unit = {}
+    onToggleCompare: () -> Unit = {},
+    ranges: List<ChartRange> = ChartRange.entries
 ) {
     val context = LocalContext.current
 
@@ -188,7 +189,8 @@ fun FullScreenChart(
                             onSelect = onRange,
                             perf = perf,
                             loading = loadingRanges,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            ranges = ranges
                         )
                         if (compareOffered) {
                             Spacer(Modifier.width(6.dp))

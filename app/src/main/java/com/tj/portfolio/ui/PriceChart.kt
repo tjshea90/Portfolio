@@ -1331,7 +1331,9 @@ fun RangeChips(
     onSelect: (ChartRange) -> Unit,
     modifier: Modifier = Modifier,
     perf: Map<ChartRange, Double> = emptyMap(),
-    loading: Set<ChartRange> = emptySet()
+    loading: Set<ChartRange> = emptySet(),
+    /** Which chips to offer; the default is every range, so existing callers are unchanged. */
+    ranges: List<ChartRange> = ChartRange.entries
 ) {
     val scroll = rememberScrollState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1369,7 +1371,7 @@ fun RangeChips(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ChartRange.entries.forEach { r ->
+        ranges.forEach { r ->
             val on = r == selected
             val pct = perf[r]
             Box(
