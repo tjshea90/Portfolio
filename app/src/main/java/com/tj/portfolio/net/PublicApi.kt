@@ -1,5 +1,8 @@
 package com.tj.portfolio.net
 
+import com.tj.portfolio.data.PublicAccount
+import com.tj.portfolio.data.PublicParse
+import com.tj.portfolio.data.PublicSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -78,6 +81,45 @@ object PublicApi {
             else -> null to TestResult(Status.UNEXPECTED, "Unexpected answer from Public (HTTP ${r.code}).")
         }
     }
+
+    class SnapshotResult(val snapshot: PublicSnapshot?, val status: Status, val message: String)
+
+    /** Mint a token, list accounts, fetch each account's portfolio. Never throws. */
+    suspend fun snapshot(secret: String, now: Long = System.currentTimeMillis()): SnapshotResult =
+        withContext(Dispatchers.IO) {
+            try {
+                val (token, fail) = mint(secret.trim())
+                if (token == null) return@withContext SnapshotResult(null, fail!!.status, fail.message)
+                val list = call("GET", ACCOUNTS_PATH, token, null)
+                if (list.code !in 200..299) {
+                    return@withContext SnapshotResult(null, if (list.code == 429) Status.RATE_LIMITED else Status.UNEXPECTED,
+                        "Public's account list failed (HTTP ${list.code}).")
+                }
+                val accounts = PublicParse.accountList(list.body)
+                val out = ArrayList<PublicAccount>()
+                var failed = 0
+                for ((id, name, type) in accounts) {
+                    val r = call("GET", "/userapigateway/trading/${java.net.URLEncoder.encode(id, "UTF-8")}/portfolio/v2", token, null)
+                    if (r.code in 200..299) {
+                        val acct = runCatching { PublicParse.account(r.body, id, name, type) }.getOrNull()
+                        if (acct != null) out += acct else failed++
+                    } else failed++
+                }
+                when {
+                    accounts.isEmpty() -> SnapshotResult(null, Status.UNEXPECTED, "Public returned no accounts.")
+                    out.isEmpty() -> SnapshotResult(null, Status.UNEXPECTED, "Could not read any account's portfolio.")
+                    else -> SnapshotResult(
+                        PublicSnapshot(now, out), Status.OK,
+                        if (failed > 0) "$failed account(s) could not be read." else ""
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (Http.isTlsFailure(e)) SnapshotResult(null, Status.TLS, "This tablet does not trust Public's security certificate.")
+                else SnapshotResult(null, Status.OFFLINE, "Could not reach Public: ${e.message ?: "no connection"}.")
+            }
+        }
 
     /** Connect, mint a token, list accounts. Never throws. */
     suspend fun test(secret: String): TestResult = withContext(Dispatchers.IO) {
