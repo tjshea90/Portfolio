@@ -47,6 +47,14 @@ class BackupHygieneTest {
         db = Db(ctx)
     }
 
+    @Test fun publicSecretIsNeverExported() {
+        db.set(Keys.PUBLIC_SECRET, "ciphertext-marker-xyz")
+        db.set(Keys.CASH_OVERRIDE, "5")
+        val json = db.exportJson()
+        assertFalse(json.contains("ciphertext-marker-xyz"))
+        assertFalse(json.contains(Keys.PUBLIC_SECRET))
+    }
+
     @After fun tearDown() { db.close(); ctx.deleteDatabase(Db.DB_NAME) }
 
     /** Every key that answers "when did THIS device last do something". */
