@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -136,7 +137,7 @@ private fun PublicDetailsList(vm: PortfolioViewModel, activity: Boolean) {
             }
             if (d != null && activity) {
                 if (d.history.isEmpty()) item { Text("No activity in the last 90 days.") }
-                items(d.history, key = { "${it.accountId}:${it.timestamp}:${it.type}:${it.symbol}:${it.netAmount}:${it.quantity}" }) { t ->
+                itemsIndexed(d.history, key = { i, it -> "t:$i:${it.accountId}" }) { _, t ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -169,7 +170,7 @@ private fun PublicDetailsList(vm: PortfolioViewModel, activity: Boolean) {
                             }
                         }
                     }
-                    items(g.lots, key = { "l:${g.accountId}:${it.symbol}:${it.quantity}:${it.cost}" }) { l ->
+                    itemsIndexed(g.lots, key = { i, it -> "l:${g.accountId}:$i" }) { _, l ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(l.symbol, fontWeight = FontWeight.SemiBold)
@@ -264,7 +265,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.accountItems(a: Publi
             }
         }
     }
-    items(a.positions, key = { "p:${a.id}:${it.symbol}:${it.type}" }) { p -> PublicPositionRow(p, onOpen) }
+    itemsIndexed(a.positions, key = { i, p -> "p:${a.id}:$i" }) { _, p -> PublicPositionRow(p, onOpen) }
 }
 
 @Composable

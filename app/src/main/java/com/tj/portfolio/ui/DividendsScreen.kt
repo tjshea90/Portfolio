@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -169,7 +170,8 @@ internal fun DividendsContent(
                             Text(Fmt.usd(rows.sumOf { it.total }), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         }
                     }
-                    items(rows, key = { "u:${it.symbol}:${it.exDate}:${it.status}" }) { r ->
+                    // The index keeps the key unique: two identical manual dividends (exDate null) would otherwise crash the list.
+                    itemsIndexed(rows, key = { i, it -> "u:$month:$i:${it.symbol}:${it.status}" }) { _, r ->
                         DivRow(r, report.today, onOpen)
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                     }
@@ -224,7 +226,7 @@ internal fun DividendsContent(
                         Text(Fmt.usd(rows.sumOf { it.total }), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     }
                 }
-                items(rows, key = { "p:${it.symbol}:${it.payDate}:${it.exDate}:${it.total}" }) { r ->
+                itemsIndexed(rows, key = { i, it -> "p:$year:$i:${it.symbol}" }) { _, r ->
                     DivRow(r, report.today, onOpen)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                 }
