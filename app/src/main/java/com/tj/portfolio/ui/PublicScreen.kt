@@ -1,0 +1,196 @@
+package com.tj.portfolio.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tj.portfolio.data.PublicAccount
+import com.tj.portfolio.data.PublicPosition
+import com.tj.portfolio.util.Fmt
+
+/** Which brokerage the Holdings sub-tab shows. */
+const val BROKER_ALLY = 0
+const val BROKER_PUBLIC = 1
+const val BROKER_BOTH = 2
+
+private fun gainColor(v: Double, neutral: Color) = when {
+    v > 0.005 -> greenText
+    v < -0.005 -> redText
+    else -> neutral
+}
+
+private fun ago(at: Long): String {
+    val m = ((System.currentTimeMillis() - at) / 60_000L).coerceAtLeast(0)
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "$m min ago"
+        m < 48 * 60 -> "${m / 60} h ago"
+        else -> "${m / 1440} days ago"
+    }
+}
+
+/** Ally | Public | Both selector, shown only when a Public secret is saved. */
+@Composable
+fun BrokerChips(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("Ally", "Public", "Both").forEachIndexed { i, label ->
+            FilterChip(selected = selected == i, onClick = { onSelect(i) }, label = { Text(label) })
+        }
+    }
+}
+
+/** Combined totals across Ally (the screenshot ledger) and Public. Display only. */
+@Composable
+fun CombinedCard(allyValue: Double?, allyDay: Double?, vm: PortfolioViewModel) {
+    val pub by vm.publicState.collectAsState()
+    val snap = pub.snapshot ?: return
+    val total = (allyValue ?: 0.0) + snap.totalValue
+    val day = (allyDay ?: 0.0) + snap.dayGain
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Combined total", style = MaterialTheme.typography.labelMedium)
+            Text(Fmt.usd(total), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Today " + Fmt.usdSigned(day),
+                color = gainColor(day, MaterialTheme.colorScheme.onSurface), fontSize = 14.sp
+            )
+            Text(
+                (if (allyValue != null) "Ally ${Fmt.usd(allyValue)} · " else "") + "Public ${Fmt.usd(snap.totalValue)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** The Public brokerage mirror: read-only. Nothing here can place or change an order. */
+@Composable
+fun PublicScreen(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
+    val pub by vm.publicState.collectAsState()
+    val snap = pub.snapshot
+    Refreshable(refreshing = pub.refreshing, onRefresh = { vm.refreshPublic() }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+            item {
+                if (snap == null) {
+                    Text(
+                        if (pub.refreshing) "Loading your Public accounts..."
+                        else pub.error ?: "Pull down to load your Public accounts.",
+                        color = if (pub.error != null && !pub.refreshing) redText else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text("Public total", style = MaterialTheme.typography.labelMedium)
+                    Text(Fmt.usd(snap.totalValue), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Today " + Fmt.usdSigned(snap.dayGain),
+                        color = gainColor(snap.dayGain, MaterialTheme.colorScheme.onSurface), fontSize = 14.sp
+                    )
+                    Text(
+                        "Updated ${ago(snap.fetchedAt)}" + (if (pub.refreshing) " · refreshing..." else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    pub.error?.let { Text("Last refresh problem: $it Showing the last snapshot.", color = redText, fontSize = 12.sp) }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            snap?.accounts?.forEach { acct -> accountItems(acct, onOpen) }
+            item {
+                Text(
+                    "Read-only mirror from Public. It is kept separate from your Ally ledger and is " +
+                        "not in your backups.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.accountItems(a: PublicAccount, onOpen: (String) -> Unit) {
+    item(key = "h:${a.id}") {
+        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Text(a.label, fontWeight = FontWeight.SemiBold)
+                Text(Fmt.usd(a.totalValue), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Cash ${Fmt.usd(a.cash)} · Buying power ${Fmt.usd(a.buyingPower)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Today " + Fmt.usdSigned(a.dayGain),
+                    color = gainColor(a.dayGain, MaterialTheme.colorScheme.onSurface), fontSize = 13.sp
+                )
+                if (a.orders.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("${a.orders.size} open order${if (a.orders.size == 1) "" else "s"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    a.orders.take(8).forEach {
+                        Text(
+                            listOf(it.side, it.symbol, it.quantity.ifBlank { it.notional.takeIf { n -> n.isNotBlank() }?.let { n -> "\$$n" } ?: "" }, it.type, it.status)
+                                .filter { p -> p.isNotBlank() }.joinToString(" "),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+    items(a.positions, key = { "p:${a.id}:${it.symbol}:${it.type}" }) { p -> PublicPositionRow(p, onOpen) }
+}
+
+@Composable
+private fun PublicPositionRow(p: PublicPosition, onOpen: (String) -> Unit) {
+    val equity = p.type == "EQUITY"
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (equity) Modifier.clickable { onOpen(p.symbol) } else Modifier)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(p.symbol, fontWeight = FontWeight.SemiBold)
+            Text(
+                Fmt.exact(p.quantity) + " sh" + (if (p.name.isNotBlank()) " · ${p.name}" else ""),
+                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+            Text(Fmt.usd(p.value), fontWeight = FontWeight.SemiBold)
+            Text(
+                "Day " + Fmt.usdSigned(p.dayGain),
+                fontSize = 12.sp, color = gainColor(p.dayGain, MaterialTheme.colorScheme.onSurfaceVariant)
+            )
+            if (p.cost > 0.0) Text(
+                "Total " + Fmt.usdSigned(p.gain) + " (" + Fmt.pctSigned(p.gainPct) + ")",
+                fontSize = 12.sp, color = gainColor(p.gain, MaterialTheme.colorScheme.onSurfaceVariant)
+            )
+        }
+    }
+}

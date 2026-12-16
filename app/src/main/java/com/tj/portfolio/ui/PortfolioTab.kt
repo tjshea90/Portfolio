@@ -1,6 +1,7 @@
 package com.tj.portfolio.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +9,8 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,8 +71,38 @@ fun PortfolioTab(
                 PF_DIVIDENDS -> DividendsScreen(vm, state, onOpen)
                 PF_EARNINGS -> EarningsScreen(vm, state, onOpen)
                 PF_MARKETS -> IndicesScreen(vm)
-                else -> PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch)
+                else -> HoldingsWithPublic(vm, state, onOpen, onOpenNews, onSearch)
             }
+        }
+    }
+}
+
+/**
+ * Holdings, plus - only when a Public secret is saved - an Ally | Public | Both selector.
+ * Ally is exactly the screen it always was; Public is the read-only mirror; Both is the Ally
+ * screen under a combined-totals card. Nothing from Public ever enters the ledger.
+ */
+@Composable
+private fun HoldingsWithPublic(
+    vm: PortfolioViewModel,
+    state: UiState,
+    onOpen: (String) -> Unit,
+    onOpenNews: (String) -> Unit,
+    onSearch: () -> Unit
+) {
+    val pub by vm.publicState.collectAsState()
+    var view by rememberSaveable { mutableIntStateOf(BROKER_ALLY) }
+    LaunchedEffect(Unit) { vm.loadPublic() }
+    if (!pub.connected) {
+        PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch)
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        BrokerChips(view) { view = it }
+        if (view == BROKER_BOTH) CombinedCard(state.totals?.totalEquity, state.totals?.dayGain, vm)
+        Box(Modifier.weight(1f)) {
+            if (view == BROKER_PUBLIC) PublicScreen(vm, onOpen)
+            else PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch)
         }
     }
 }
