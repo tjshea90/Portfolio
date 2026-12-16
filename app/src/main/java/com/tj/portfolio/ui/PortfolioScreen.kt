@@ -343,21 +343,32 @@ internal fun SummaryHeader(
             plSub(plMode, day, t?.dayGainPct ?: 0.0),
             signColor(day),
             onToggle = onTogglePl,
-            note = if (dayDiffers) {
-                val n = t.boughtTodayCount
-                "Your broker will show ${Fmt.usdSigned(broker)}. It measures " +
-                    (if (n == 1) "the holding you bought" else "the $n holdings you bought") +
-                    " today from yesterday's close; this counts them from the price you " +
-                    "actually paid."
-            } else null
+            note = listOfNotNull(
+                if (dayDiffers) {
+                    val n = t.boughtTodayCount
+                    "Your broker will show ${Fmt.usdSigned(broker)}. It measures " +
+                        (if (n == 1) "the holding you bought" else "the $n holdings you bought") +
+                        " today from yesterday's close; this counts them from the price you " +
+                        "actually paid."
+                } else null,
+                t?.notUpdatedCount?.takeIf { it > 0 }?.let { n ->
+                    (if (n == 1) "1 holding has" else "$n holdings have") +
+                        " no price from this session yet, so Today leaves " +
+                        (if (n == 1) "it" else "them") + " out until the next refresh."
+                }
+            ).joinToString(" ").ifEmpty { null }
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         val openOnly = t?.unrealized ?: 0.0
         val totalDiffers = t != null && kotlin.math.abs(openOnly - total) > 0.005
+        val sincePctKnown = (t?.netDeposits ?: 1.0) > 1e-9
         BigLine(
             "Since you started",
-            plLead(plMode, total, t?.totalGainPct ?: 0.0),
-            plSub(plMode, total, t?.totalGainPct ?: 0.0),
+            // With no money put in on record (net deposits zero or negative) there is nothing
+            // to divide by, and the ledger reports 0.0 - which used to show as "+0.00%" beside
+            // a real dollar gain. Show the dollars alone and say why the percentage is missing.
+            if (sincePctKnown) plLead(plMode, total, t?.totalGainPct ?: 0.0) else Fmt.usdSigned(total),
+            if (sincePctKnown) plSub(plMode, total, t?.totalGainPct ?: 0.0) else "no deposits to measure a % from",
             signColor(total),
             onToggle = onTogglePl,
             note = if (totalDiffers)

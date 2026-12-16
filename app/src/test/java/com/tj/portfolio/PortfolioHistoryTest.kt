@@ -51,6 +51,18 @@ class PortfolioHistoryTest {
         assertEquals(listOf(1000.0, 1000.0, 1100.0), values(r))
     }
 
+    @Test fun aSplitAfterThePositionClosedStillScalesItsPast() {
+        // Bought 10 at $100, sold all 10 at $100 the next day, and the stock split 2-for-1 a day
+        // later while nothing was held. The closes are split-adjusted (50, 50, 55), so the 10
+        // shares of day 0 are 20 in today's units: worth $1,000, not $500.
+        val t = listOf(
+            tx(TxnType.DEPOSIT, 0, amount = 1000.0, id = 1), tx(TxnType.BUY, 0, "AAA", 10.0, -1000.0, id = 2),
+            tx(TxnType.SELL, 1, "AAA", 10.0, 1000.0, id = 3), tx(TxnType.SPLIT, 2, "AAA", 2.0, 0.0, id = 4)
+        )
+        val r = build(t, mapOf("AAA" to daily("AAA", 50.0, 50.0, 55.0)))
+        assertEquals(listOf(1000.0, 1000.0, 1000.0), values(r))
+    }
+
     @Test fun aSameDaySplitIsAppliedBeforeASameDayBuy() {
         val t = listOf(
             tx(TxnType.DEPOSIT, 0, amount = 1500.0, id = 1), tx(TxnType.BUY, 0, "AAA", 10.0, -1000.0, id = 2),

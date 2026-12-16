@@ -40,7 +40,15 @@ data class Position(
      * position is shown and leaves the correction - almost always "add the missing buy" -
      * to the one person who knows which happened.
      */
-    val oversold: Double = 0.0
+    val oversold: Double = 0.0,
+    /**
+     * Shares still held that were bought AFTER the session the quotes describe - a buy
+     * dated Tuesday while the quotes are still Monday's (evenings, weekends, before the
+     * open, or a tablet that has not refreshed). Those shares did not exist during that
+     * session, so they take no part in its move: neither from the previous close (that
+     * credited them with a whole session they never held) nor from the fill.
+     */
+    val sharesAfter: Double = 0.0
 ) {
     val avgCost: Double get() = if (shares > 1e-9) costBasis / shares else 0.0
     fun marketValue(price: Double) = shares * price
@@ -62,16 +70,23 @@ data class Position(
     fun dayPnl(q: Quote): Double {
         if (q.price <= 0) return 0.0
         val fresh = minOf(sharesToday, shares)
-        val held = (shares - fresh).coerceAtLeast(0.0)
+        val held = sharesThroughSession - fresh
         val fromClose = if (q.prevClose > 0) held * (q.price - q.prevClose) else 0.0
         val fromFill = fresh * (q.price - avgCostToday)
         return fromClose + fromFill
     }
 
+    /** Shares held at the end of the quoted session: everything but [sharesAfter]. */
+    val sharesThroughSession: Double
+        get() {
+            val fresh = minOf(sharesToday, shares)
+            return (shares - minOf(sharesAfter, (shares - fresh).coerceAtLeast(0.0))).coerceAtLeast(fresh)
+        }
+
     /** What those shares were worth when the day started, for the percentage. */
     fun dayBasis(q: Quote): Double {
         val fresh = minOf(sharesToday, shares)
-        val held = (shares - fresh).coerceAtLeast(0.0)
+        val held = sharesThroughSession - fresh
         val ref = if (q.prevClose > 0) q.prevClose else q.price
         return held * ref + fresh * avgCostToday
     }
@@ -115,7 +130,13 @@ data class PortfolioTotals(
     val brokerDayGain: Double,
     val brokerDayGainPct: Double,
     /** How many holdings have shares bought during the session the quotes describe. */
-    val boughtTodayCount: Int
+    val boughtTodayCount: Int,
+    /**
+     * Holdings left out of the day figures because their quote is from an EARLIER session
+     * than the others (a symbol the last refresh did not return keeps its old quote, whose
+     * day change is that old session's move). See the `staleDay` parameter of [Ledger.totals].
+     */
+    val notUpdatedCount: Int = 0
 )
 
 object Ledger {
@@ -323,7 +344,8 @@ object Ledger {
      * @param today whether the BUY that opened this lot was dated in the current session -
      *   carried ON THE LOT so that a sell removes it with the shares (Round 66 audit, CRX-1).
      */
-    private data class Lot(var shares: Double, var unitCost: Double, val today: Boolean = false)
+    private data class Lot(var shares: Double, var unitCost: Double, val today: Boolean = false,
+                           val after: Boolean = false)
 
     /**
      * FIFO replay - matches what a broker statement shows. Sells consume the oldest lots
@@ -397,7 +419,9 @@ object Ledger {
                     // deque and flagged is genuinely what was bought today and still held.
                     // A guessed date is not a purchase today - see [Txn.dateEstimated].
                     q.addLast(Lot(qty, (qty * px + t.fees) / qty,
-                        today = t.date in today && !t.dateEstimated))
+                        today = t.date in today && !t.dateEstimated,
+                        // Bought after the quoted session - see [Position.sharesAfter].
+                        after = t.date > today.last && !t.dateEstimated))
                 }
                 TxnType.SELL -> {
                     var remaining = qty
@@ -428,7 +452,8 @@ object Ledger {
             applyOverride(
                 sym, shares, cost, realized[sym] ?: 0.0, first[sym] ?: 0L, overrides,
                 fresh.sumOf { it.shares }, fresh.sumOf { it.shares * it.unitCost },
-                oversold[sym] ?: 0.0
+                oversold[sym] ?: 0.0,
+                q.filter { it.after }.sumOf { it.shares }
             )
         }
     }
@@ -570,7 +595,10 @@ object Ledger {
         return acc.map { (sym, a) ->
             applyOverride(
                 sym, a.shares, a.cost, a.realized, a.first, overrides,
-                a.todayShares, a.todayCost, a.oversold
+                a.todayShares, a.todayCost, a.oversold,
+                // The third bucket of the SELL note above: whatever is neither before the
+                // window nor inside it was bought after it.
+                (a.shares - a.beforeShares - a.todayShares).coerceAtLeast(0.0)
             )
         }
     }
@@ -579,7 +607,8 @@ object Ledger {
         sym: String, sharesIn: Double, costIn: Double,
         realized: Double, first: Long, overrides: Map<String, Override>,
         sharesToday: Double = 0.0, costToday: Double = 0.0,
-        oversold: Double = 0.0
+        oversold: Double = 0.0,
+        sharesAfter: Double = 0.0
     ): Position {
         val ov = overrides[sym]
         var shares = sharesIn
@@ -594,7 +623,8 @@ object Ledger {
         if (ov?.avgCost != null) { cost = shares * ov.avgCost; over = true }
         // `oversold` is a fact about the transaction history, so an override - which corrects
         // the POSITION - does not clear it. The records still disagree with themselves.
-        return Position(sym, shares, cost, realized, first, over, sharesToday, costToday, oversold)
+        return Position(sym, shares, cost, realized, first, over, sharesToday, costToday, oversold,
+            sharesAfter)
     }
 
     /** Cash / buying power derived from every transaction's signed cash effect. */
@@ -652,24 +682,33 @@ object Ledger {
          * The ledger-only figures, when the caller already holds them. Null recomputes them,
          * which keeps every existing call site and every test working unchanged.
          */
-        sums: LedgerSums? = null
+        sums: LedgerSums? = null,
+        /**
+         * True for a quote from an earlier session than the one the other quotes describe.
+         * Its day change happened on another day, so it is left out of "Today" (and out of
+         * the broker comparison) and counted in [PortfolioTotals.notUpdatedCount] instead.
+         */
+        staleDay: (Quote) -> Boolean = { false }
     ): PortfolioTotals {
         val led = sums ?: sums(txns)
         val open = positions.filter { it.shares > 1e-9 }
         var mv = 0.0; var cb = 0.0; var day = 0.0; var dayBase = 0.0
-        var brokerDay = 0.0; var brokerBase = 0.0; var freshCount = 0
+        var brokerDay = 0.0; var brokerBase = 0.0; var freshCount = 0; var notUpdated = 0
         for (p in open) {
             val q = quotes[p.symbol]
             val px = q?.price?.takeIf { it > 0 } ?: p.avgCost
             mv += p.shares * px
             cb += p.costBasis
-            if (q != null && q.price > 0) {
+            if (q != null && q.price > 0 && staleDay(q)) notUpdated++
+            else if (q != null && q.price > 0) {
                 day += p.dayPnl(q)
                 dayBase += p.dayBasis(q)
                 // The broker's version: every share from the previous close, no exceptions.
+                // Shares bought after the quoted session are left out here too: a broker
+                // showing that session would not have them yet.
                 if (q.prevClose > 0) {
-                    brokerDay += p.shares * q.dayChange
-                    brokerBase += p.shares * q.prevClose
+                    brokerDay += p.sharesThroughSession * q.dayChange
+                    brokerBase += p.sharesThroughSession * q.prevClose
                 }
                 if (p.sharesToday > 1e-9) freshCount++
             }
@@ -697,7 +736,8 @@ object Ledger {
             fees = led.fees,
             brokerDayGain = brokerDay,
             brokerDayGainPct = if (brokerBase > 1e-9) brokerDay / brokerBase * 100.0 else 0.0,
-            boughtTodayCount = freshCount
+            boughtTodayCount = freshCount,
+            notUpdatedCount = notUpdated
         )
     }
 }

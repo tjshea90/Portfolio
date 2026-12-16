@@ -1014,6 +1014,25 @@ internal fun tradesAroundTheClock(symbol: String): Boolean {
  * written to fix (a mid-session buy looked at after midnight credited with the whole session's
  * move). Round-the-clock symbols are left out; a watchlist of nothing else falls back to `now`.
  */
+/**
+ * Which quotes are from an EARLIER session than the newest exchange print (review 2026-12-16,
+ * V2): a symbol the last refresh did not return keeps its old quote, and its day change is that
+ * old session's move, not today's. Round-the-clock symbols are never judged this way (they print
+ * every day of the week), and with no exchange print at all nothing is.
+ */
+internal fun staleDayRule(quotes: Collection<Quote>): (Quote) -> Boolean {
+    val newest = quotes.filterNot { tradesAroundTheClock(it.symbol) }.maxOfOrNull { it.quoteTime } ?: 0L
+    if (newest <= 0L) return { false }
+    val key = com.tj.portfolio.net.MarketClock.dayKey(newest)
+    return { q ->
+        // A mutual fund prices once a day, after the close, so its quote is always dated the
+        // previous session while the market is open; judging it would flag it every day.
+        q.quoteTime > 0L && !tradesAroundTheClock(q.symbol) &&
+            !q.quoteType.equals("MUTUALFUND", ignoreCase = true) &&
+            com.tj.portfolio.net.MarketClock.dayKey(q.quoteTime) != key
+    }
+}
+
 internal fun sessionInstantFrom(quotes: Collection<Quote>, now: Long): Long {
     val newestPrint = quotes.filterNot { tradesAroundTheClock(it.symbol) }
         .maxOfOrNull { it.quoteTime } ?: 0L
@@ -3794,7 +3813,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             positions = positions,
             txns = cachedTxnsDesc,
             totals = Ledger.totals(
-                cachedTxns, positions, quotes, cashOverrideOrNull(), cachedSums
+                cachedTxns, positions, quotes, cashOverrideOrNull(), cachedSums,
+                staleDay = staleDayRule(quotes.values)
             )
         )
     }

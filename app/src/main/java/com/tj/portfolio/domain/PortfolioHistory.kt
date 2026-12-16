@@ -84,8 +84,12 @@ object PortfolioHistory {
             when {
                 t.type == TxnType.SPLIT -> {
                     val r = TxnType.splitRatio(t)
-                    if (sym != null && r > 0.0 && (held[sym] ?: 0.0) > EPS) {
-                        held[sym] = held.getValue(sym) * r
+                    // Recorded even when nothing is held at the split: the price series are
+                    // split-adjusted, so shares bought and sold BEFORE it (a closed position)
+                    // still have to be scaled into today's units, or the chart values them at
+                    // the adjusted price times the old, unsplit count.
+                    if (sym != null && r > 0.0) {
+                        held[sym]?.let { held[sym] = it * r }
                         raw += Raw(at, sym, 0.0, 0.0, r)
                     }
                 }
