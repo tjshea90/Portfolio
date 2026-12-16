@@ -5,15 +5,17 @@
 Branch claude/aihub-access-check-fg82hm (work) -> merge to claude/etf-research-claude-integration-um85ft. Builds on 3fd5ccb (v9.5).
 Rule: keep a change only if verified in code; skipped items go under "Left out" in the final message.
 
-- [ ] A1 duplicate LazyColumn keys (DividendsScreen 172/227, PublicScreen 139/172/267) + tests
-- [ ] A2 Public "Save and test": test first, save only on OK; fix both texts
-- [ ] A3 Public secret change cancels in-flight Public jobs (epoch fence)
-- [ ] A4 Public details: all-fail keeps cache; TLS message
-- [ ] A5 Public activity pagination up to 150
-- [ ] A6 WebView onRenderProcessGone
-- [ ] A7-A11 small fixes (Public ago ticks, readout height at font scale, overdue 'today', tap targets, API import epoch dates)
-- [ ] B1 Portfolio value graph (1D 5D 1M 6M 1Y 5Y All; Ally/Public/Both source choice) - scope decided after reading the code
-- [ ] ship v9.6
+- [x] A1 duplicate LazyColumn keys (DividendsScreen, PublicScreen) - DuplicateKeysUiTest (fails on the old code, passes now)
+- [x] A2 Public "Save and test": test first, save only on OK; both texts fixed
+- [x] A3 Public secret change bumps an epoch and cancels in-flight Public jobs; details load has a job handle
+- [x] A4 Public details: all calls failed -> keeps the cached copy; TLS message
+- [x] A5 Public activity: one more page when Public says there is more (up to 150 rows)
+- [x] A6 WebView onRenderProcessGone (the app no longer dies with the renderer)
+- [x] A7 Public "Updated ... ago" ticks (rememberTickingNow); A8 chart readout row scales with font scale; A9 overdue estimate says "expected any day"; A10 tap targets (Earnings "Open", two How-it-works rows); A11 API import accepts epoch dates
+- [x] B3 sort menu check mark
+- [x] B1 Account-value graph: 1D 5D 1M 6M 1Y 5Y All, brokerage style, Ally | Public | Both from the existing chips, live tip, 1D/5D re-check every 30 s while the screen is on (PortfolioHistoryTest 11, ValueChartCardUiTest 2)
+- LEFT OUT (not confident / not worth it): A12 (double fundamentals - skipping needs tier 4 to always run), B2 (Settings collapse), keyboard-over-Save dialogs (needs a device check), keeping sold-out symbols' charts through the FULL purge, persisted Hide-graph flag
+- [ ] ship v9.6 (bump 115, ship.sh, GitHub build, record-release)
 
 ## Tj's request, 2026-12-16 (his words) — Public API integration
 
