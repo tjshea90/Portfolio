@@ -7,11 +7,11 @@
 Branch claude/portfolio-review-2026-12-16 (push.sh mirrors to main). No Android SDK download in this container (dl.google.com refused), so tests run on GitHub Actions.
 Findings go to audits/2026-12-16/. Keep a change only if verified in code.
 
-- [ ] R1 Review: Public API + secrets + Http + backups (security; never call an order endpoint)
-- [ ] R2 Review: ledger / dividends / history / quotes accuracy (helper agent)
-- [ ] R3 Review: ViewModel + Db lifecycle, concurrency, ANR, memory (helper agent)
-- [ ] R4 Review: Compose screens (perf, accessibility, crash risks) (helper agent)
-- [ ] R5 Fix verified findings, with tests where possible
+- [x] R1 Review: Public API + secrets + Http + backups (security; never call an order endpoint) — no order endpoint anywhere, secrets kept out of exports and cloud backup; only finding: public repo + keystore in old history (Tj accepted 2026-09-19, mentioned again)
+- [x] R2 Review: ledger / dividends / history / quotes accuracy (helper agent) — audits/2026-12-16/accounting.md
+- [x] R3 Review: ViewModel + Db lifecycle, concurrency, ANR, memory (helper agent) — audits/2026-12-16/viewmodel-db.md
+- [x] R4 Review: Compose screens (perf, accessibility, crash risks) (helper agent) — audits/2026-12-16/ui.md
+- [x] R5 Fix verified findings, with tests where possible — UI-1..6, UI-8, UI-9, VM 1-4, accounting V1-V6 (BoughtAfterSessionTest, PortfolioHistoryTest split-while-flat, DividendsTest missing month). Left: V7, UI-7, unverified report items
 - [ ] R6 Unit tests green on GitHub Actions
 - [ ] R7 Ship v9.7 (bump 116, ship.sh, GitHub full build, record-release), post the link
 
