@@ -352,6 +352,8 @@ class IncomeHub(
         const val EARN_DATE = "earndate:"
         const val EARN_REPORTS = "earnrep:"
         const val EARN_LAST = "earnlast:"
-        val PREFIXES = listOf(DIV_HISTORY, DIV_CALENDAR, EARN_DATE, EARN_REPORTS, EARN_LAST, com.tj.portfolio.net.Indices.KEY)
+        /** Public brokerage snapshot ("pub:"): a mirror of someone else's data, never exported. */
+        const val PUBLIC = "pub:"
+        val PREFIXES = listOf(PUBLIC, DIV_HISTORY, DIV_CALENDAR, EARN_DATE, EARN_REPORTS, EARN_LAST, com.tj.portfolio.net.Indices.KEY)
     }
 }

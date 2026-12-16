@@ -25,6 +25,8 @@ import com.tj.portfolio.net.Claude
 import com.tj.portfolio.net.ExtractResult
 import com.tj.portfolio.net.Insider
 import com.tj.portfolio.net.PublicApi
+import com.tj.portfolio.data.PublicParse
+import com.tj.portfolio.data.PublicSnapshot
 import com.tj.portfolio.net.MarketClock
 import com.tj.portfolio.net.MarketData
 import com.tj.portfolio.net.News
@@ -129,6 +131,17 @@ data class Row(
         get() = if (watchedBasePrice > 0.0 && price > 0.0)
             (price - watchedBasePrice) / watchedBasePrice * 100.0 else null
 }
+
+/** What the Public mirror knows right now. */
+data class PublicState(
+    val loaded: Boolean = false,
+    val connected: Boolean = false,
+    val refreshing: Boolean = false,
+    val snapshot: PublicSnapshot? = null,
+    val error: String? = null
+)
+
+private const val PUBLIC_STALE_MS = 5 * 60_000L
 
 data class UiState(
     val rows: List<Row> = emptyList(),
@@ -1991,6 +2004,11 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
 
+    /** Public brokerage mirror. Declared above init (checkinit.py); nothing here runs at start-up. */
+    private val _public = MutableStateFlow(PublicState())
+    val publicState: StateFlow<PublicState> = _public.asStateFlow()
+    private var publicJob: kotlinx.coroutines.Job? = null
+
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
@@ -3331,13 +3349,56 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     fun setPublicSecret(secret: String): Boolean {
         val s = secret.trim()
         PublicApi.sessionSecret = null
-        if (s.isEmpty()) { db.set(Keys.PUBLIC_SECRET, ""); return true }
+        if (s.isEmpty()) { db.set(Keys.PUBLIC_SECRET, ""); publicSecretChanged(); return true }
         val box = com.tj.portfolio.util.SecretBox.encrypt(s)
-        return if (box != null) { db.set(Keys.PUBLIC_SECRET, box); true }
+        val ok = if (box != null) { db.set(Keys.PUBLIC_SECRET, box); true }
         else { db.set(Keys.PUBLIC_SECRET, ""); PublicApi.sessionSecret = s; false }
+        publicSecretChanged()
+        return ok
     }
 
     suspend fun testPublic(secret: String) = PublicApi.test(secret)
+
+    /**
+     * Reads whether a secret is saved and the last snapshot, off the main thread. Refreshes
+     * from Public only when connected and the snapshot is older than 5 minutes. Idempotent.
+     */
+    fun loadPublic() {
+        viewModelScope.launch {
+            val (connected, snap) = withContext(Dispatchers.IO) {
+                val c = publicSecret().isNotBlank()
+                c to (if (c) db.get(Keys.PUBLIC_SNAPSHOT).takeIf { it.isNotBlank() }?.let { PublicParse.fromJson(it) } else null)
+            }
+            _public.value = _public.value.copy(loaded = true, connected = connected, snapshot = snap ?: _public.value.snapshot.takeIf { connected })
+            if (connected && (snap == null || System.currentTimeMillis() - snap.fetchedAt > PUBLIC_STALE_MS)) refreshPublic()
+        }
+    }
+
+    /** One refresh at a time; a failure keeps the last snapshot and says why. */
+    fun refreshPublic() {
+        if (publicJob?.isActive == true) return
+        publicJob = viewModelScope.launch {
+            val secret = withContext(Dispatchers.IO) { publicSecret() }
+            if (secret.isBlank()) { _public.value = _public.value.copy(connected = false); return@launch }
+            _public.value = _public.value.copy(connected = true, refreshing = true)
+            val r = PublicApi.snapshot(secret)
+            val snap = r.snapshot
+            if (snap != null) {
+                withContext(Dispatchers.IO) { db.set(Keys.PUBLIC_SNAPSHOT, PublicParse.toJson(snap)) }
+                _public.value = _public.value.copy(snapshot = snap, refreshing = false, error = r.message.ifBlank { null })
+            } else {
+                _public.value = _public.value.copy(refreshing = false, error = r.message)
+            }
+        }
+    }
+
+    /** After the secret is saved or removed in Settings. */
+    fun publicSecretChanged() {
+        if (publicSecret().isBlank()) {
+            db.set(Keys.PUBLIC_SNAPSHOT, "")
+            _public.value = PublicState(loaded = true)
+        } else _public.value = _public.value.copy(connected = true)
+    }
     fun model() = db.get(Keys.CLAUDE_MODEL, "").ifBlank { Claude.DEFAULT_MODEL }
 
     fun modelChosen() = db.get(Keys.CLAUDE_MODEL).isNotBlank()

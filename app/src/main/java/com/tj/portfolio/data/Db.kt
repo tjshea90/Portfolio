@@ -2588,6 +2588,7 @@ object Keys {
     const val FINNHUB_KEY = "finnhub_api_key"
     /** Public.com secret, AES-GCM encrypted by SecretBox. Never exported (see isSecret). */
     const val PUBLIC_SECRET = "public_api_secret"
+    const val PUBLIC_SNAPSHOT = "pub:snapshot"
     const val CASH_OVERRIDE = "cash_override"
     const val USE_CASH_OVERRIDE = "use_cash_override"
     const val REFRESH_SECS = "refresh_secs"
