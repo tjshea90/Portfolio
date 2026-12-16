@@ -278,6 +278,24 @@ fun ReaderScreen(
                             return true
                         }
 
+                        /**
+                         * The WebView's renderer process can be killed for memory on a 2 GB
+                         * tablet. Unhandled, Android then kills the WHOLE app; returning true
+                         * keeps it alive and just retires this page.
+                         */
+                        override fun onRenderProcessGone(
+                            view: WebView,
+                            detail: android.webkit.RenderProcessGoneDetail
+                        ): Boolean {
+                            runCatching {
+                                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                                view.destroy()
+                            }
+                            web = null
+                            failed = "This page stopped (not enough memory). Go back, or open it in the browser from the menu."
+                            return true
+                        }
+
                         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                             currentUrl = url
                             failed = null
