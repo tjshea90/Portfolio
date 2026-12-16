@@ -146,6 +146,7 @@ object PublicApi {
                 val hist = ArrayList<PublicTxn>()
                 val lots = ArrayList<PublicLots>()
                 val problems = LinkedHashSet<String>()
+                var okCalls = 0
                 for (a in accounts) {
                     val id = java.net.URLEncoder.encode(a.id, "UTF-8")
                     val h = call("GET", "/userapigateway/trading/$id/history?start=$start&end=$end&pageSize=100", token, null)
@@ -166,17 +167,20 @@ object PublicApi {
                     } else problems.add("history unavailable (HTTP ${h.code})")
                     val l = call("GET", "/userapigateway/trading/$id/taxlots/unrealized", token, null)
                     if (l.code in 200..299) {
-                        runCatching { PublicParse.lots(l.body, a.id) }.getOrNull()?.let { lots += it }
+                        runCatching { PublicParse.lots(l.body, a.id) }.getOrNull()?.let { lots += it; okCalls++ }
                             ?: problems.add("tax lots could not be read")
                     } else problems.add("tax lots unavailable (HTTP ${l.code})")
                 }
+                // Every call failed: say so, so the caller keeps its cached copy instead of replacing it with an empty one.
+                if (okCalls == 0) return@withContext DetailsResult(null, problems.joinToString("; ").ifBlank { "Public returned nothing." })
                 val sorted = hist.sortedByDescending { it.timestamp }.take(MAX_HISTORY)
                 val capped = lots.map { it.copy(lots = it.lots.take(MAX_LOTS)) }
                 DetailsResult(PublicDetails(now, sorted, capped, problems.joinToString("; ")), problems.joinToString("; "))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                DetailsResult(null, "Could not reach Public: ${e.message ?: "no connection"}.")
+                if (Http.isTlsFailure(e)) DetailsResult(null, "This tablet does not trust Public's security certificate.")
+                else DetailsResult(null, "Could not reach Public: ${e.message ?: "no connection"}.")
             }
         }
 
