@@ -139,9 +139,7 @@ object PortfolioHistory {
         val windowMs = windowMs(range)
         val from = if (windowMs > 0L) nowMs - windowMs else Long.MIN_VALUE
         val firstDated = h.firstDatedMs
-        val syms = h.activeSymbols(if (from == Long.MIN_VALUE) NEVER_BEFORE + 1 else from)
-            .let { if (from == Long.MIN_VALUE) it + h.events.mapNotNull { e -> e.symbol } else it }
-        val usable = syms.filter { series[it]?.points?.isNotEmpty() == true }
+        val syms = h.activeSymbols(from)
         var partial = syms.any { it !in usable && it !in fallback }
         if (syms.any { it !in usable && it in fallback }) partial = true
         if (usable.isEmpty()) return empty
@@ -156,7 +154,6 @@ object PortfolioHistory {
         val first = grid.first()
         val dayStart = Instant.ofEpochSecond(first).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
 
-        class Px(val s: ChartSeries) { var i = -1 }
         val px = usable.associateWith { Px(series.getValue(it)) }
         val shares = HashMap<String, Double>()
         var cash = 0.0
@@ -203,9 +200,7 @@ object PortfolioHistory {
     }
 
     /** Yesterday's close value: the state before the first candle's day, valued at each symbol's previous close. */
-    private fun baselineValue(h: Holdings, px: Map<String, *>, dayStart: Long): Double {
-        @Suppress("UNCHECKED_CAST")
-        val seriesBy = (px as Map<String, Any>).mapValues { (it.value as Any) }
+    private fun baselineValue(h: Holdings, px: Map<String, Px>, dayStart: Long): Double {
         val shares = HashMap<String, Double>()
         var cash = 0.0
         for (e in h.events) {
@@ -216,18 +211,23 @@ object PortfolioHistory {
         var v = cash
         for ((s, n) in shares) {
             if (n <= EPS) continue
-            val ser = pxSeries(seriesBy[s]) ?: return 0.0
-            if (ser.baseline <= 0.0) return 0.0
-            v += n * ser.baseline
+            val b = px[s]?.s?.baseline ?: return 0.0
+            if (b <= 0.0) return 0.0
+            v += n * b
         }
         return if (v > 0.0) v else 0.0
     }
 
-    private fun pxSeries(o: Any?): ChartSeries? = (o as? Px)?.s
-
     private class Px(val s: ChartSeries) { var i = -1 }
 
-    private fun priceAt(p: Any, g: Long, range: ChartRange): Double? = null
+    /** The last close at or before [g]; before a series starts, the previous close (1D) or the first close if it is within two candles. */
+    private fun priceAt(p: Px, g: Long, range: ChartRange): Double? {
+        val pts = p.s.points
+        while (p.i + 1 < pts.size && pts[p.i + 1].t <= g) p.i++
+        if (p.i >= 0) return pts[p.i].close
+        if (range == ChartRange.D1 && p.s.baseline > 0.0) return p.s.baseline
+        return if ((pts[0].t - g) * 1000L <= 2 * range.candleMs) pts[0].close else null
+    }
 
     /** How far back a window reaches, 0 for the ranges whose own series already is the window. */
     fun windowMs(r: ChartRange): Long = when (r) {
