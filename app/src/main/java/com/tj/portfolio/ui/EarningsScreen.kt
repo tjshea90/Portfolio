@@ -507,8 +507,9 @@ private fun EarnRow(e: EarnEntry, today: LocalDate, open: Boolean, onOpen: (Stri
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Open ${e.symbol} →", fontSize = 13.sp, color = accentText, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { onOpen(e.symbol) }.padding(vertical = 4.dp))
+                Box(Modifier.minTapTarget().clickable { onOpen(e.symbol) }, contentAlignment = Alignment.CenterStart) {
+                    Text("Open ${e.symbol} →", fontSize = 13.sp, color = accentText, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -565,8 +566,9 @@ private fun ReportRow(e: ReportEntry, open: Boolean, onOpen: (String) -> Unit, o
                             modifier = Modifier.padding(top = 3.dp))
                     }
                 }
-                Text("Open ${e.symbol} →", fontSize = 13.sp, color = accentText, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { onOpen(e.symbol) }.padding(vertical = 8.dp))
+                Box(Modifier.minTapTarget().clickable { onOpen(e.symbol) }, contentAlignment = Alignment.CenterStart) {
+                    Text("Open ${e.symbol} →", fontSize = 13.sp, color = accentText, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -575,7 +577,8 @@ private fun ReportRow(e: ReportEntry, open: Boolean, onOpen: (String) -> Unit, o
 @Composable
 private fun EarningsHowItWorks() {
     var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp).clickable { open = !open }.padding(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp).minTapTarget().clickable { open = !open }.padding(4.dp),
+        verticalArrangement = Arrangement.Center) {
         Text(if (open) "How the lights work  ▲" else "How the lights work  ▼",
             style = MaterialTheme.typography.labelLarge, color = accentText)
         if (open) {

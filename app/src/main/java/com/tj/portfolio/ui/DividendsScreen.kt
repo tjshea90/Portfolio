@@ -309,7 +309,8 @@ private fun NextPayoutCard(n: DivItem, today: LocalDate, onOpen: (String) -> Uni
                 Text(
                     divDay(n.payDate, today) + (if (n.payEstimated) " (est.)" else "") +
                         when {
-                            days <= 0L -> " · today"
+                            days < 0L -> " · expected any day"
+                            days == 0L -> " · today"
                             days == 1L -> " · tomorrow"
                             else -> " · in $days days"
                         },
@@ -388,7 +389,8 @@ private fun HoldingRow(h: DivHolding, today: LocalDate, onOpen: (String) -> Unit
 @Composable
 private fun HowItWorks(otherCount: Int) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp).clickable { open = !open }.padding(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp).minTapTarget().clickable { open = !open }.padding(4.dp),
+        verticalArrangement = Arrangement.Center) {
         Text(if (open) "How these numbers are worked out  ▲" else "How these numbers are worked out  ▼",
             style = MaterialTheme.typography.labelLarge, color = accentText)
         if (open) {
