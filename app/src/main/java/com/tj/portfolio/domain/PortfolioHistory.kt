@@ -139,7 +139,7 @@ object PortfolioHistory {
         val windowMs = windowMs(range)
         val from = if (windowMs > 0L) nowMs - windowMs else Long.MIN_VALUE
         val firstDated = h.firstDatedMs
-        val syms = h.activeSymbols(from)
+        val syms = h.activeSymbols(activeFromMs(range, nowMs))
         val usable = syms.filter { series[it]?.points?.isNotEmpty() == true }
         var partial = syms.any { it !in usable && it !in fallback }
         if (syms.any { it !in usable && it in fallback }) partial = true
@@ -228,6 +228,20 @@ object PortfolioHistory {
         if (p.i >= 0) return pts[p.i].close
         if (range == ChartRange.D1 && p.s.baseline > 0.0) return p.s.baseline
         return if ((pts[0].t - g) * 1000L <= 2 * range.candleMs) pts[0].close else null
+    }
+
+    /** Symbols held since this moment are the ones a [range] chart needs prices for; Long.MIN_VALUE = every symbol ever held. */
+    fun activeFromMs(r: ChartRange, nowMs: Long): Long {
+        val day = 86_400_000L
+        return when (r) {
+            ChartRange.D1 -> nowMs - 3 * day
+            ChartRange.D5 -> nowMs - 10 * day
+            ChartRange.M1 -> nowMs - 32 * day
+            ChartRange.M6 -> nowMs - 187 * day
+            ChartRange.Y1 -> nowMs - 367 * day
+            ChartRange.Y5 -> nowMs - 1840 * day
+            else -> NEVER_BEFORE
+        }
     }
 
     /** How far back a window reaches, 0 for the ranges whose own series already is the window. */
