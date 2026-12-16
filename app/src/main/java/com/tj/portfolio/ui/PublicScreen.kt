@@ -44,8 +44,8 @@ private fun gainColor(v: Double, neutral: Color) = when {
     else -> neutral
 }
 
-private fun ago(at: Long): String {
-    val m = ((System.currentTimeMillis() - at) / 60_000L).coerceAtLeast(0)
+private fun ago(at: Long, now: Long): String {
+    val m = ((now - at) / 60_000L).coerceAtLeast(0)
     return when {
         m < 1 -> "just now"
         m < 60 -> "$m min ago"
@@ -124,7 +124,7 @@ private fun PublicDetailsList(vm: PortfolioViewModel, activity: Boolean) {
                     when {
                         st.loading && d == null -> "Loading from Public..."
                         d == null -> st.error ?: "Pull down to load."
-                        else -> "Updated ${ago(d.fetchedAt)}" + (if (st.loading) " · refreshing..." else "")
+                        else -> "Updated ${ago(d.fetchedAt, now)}" + (if (st.loading) " · refreshing..." else "")
                     },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -212,7 +212,7 @@ private fun PublicHoldings(vm: PortfolioViewModel, onOpen: (String) -> Unit) {
                         color = gainColor(snap.dayGain, MaterialTheme.colorScheme.onSurface), fontSize = 14.sp
                     )
                     Text(
-                        "Updated ${ago(snap.fetchedAt)}" + (if (pub.refreshing) " · refreshing..." else ""),
+                        "Updated ${ago(snap.fetchedAt, now)}" + (if (pub.refreshing) " · refreshing..." else ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
