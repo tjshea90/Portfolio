@@ -140,6 +140,7 @@ object PortfolioHistory {
         val from = if (windowMs > 0L) nowMs - windowMs else Long.MIN_VALUE
         val firstDated = h.firstDatedMs
         val syms = h.activeSymbols(from)
+        val usable = syms.filter { series[it]?.points?.isNotEmpty() == true }
         var partial = syms.any { it !in usable && it !in fallback }
         if (syms.any { it !in usable && it in fallback }) partial = true
         if (usable.isEmpty()) return empty
