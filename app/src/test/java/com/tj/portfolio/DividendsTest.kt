@@ -214,6 +214,27 @@ class DividendsTest {
         assertTrue("lag $lagDays", lagDays in 30..32)                    // 30, rolled off a weekend
     }
 
+    @Test fun aMissingMonthDoesNotShiftEveryLaterMonthlyMatch() {
+        // A monthly payer, ex-dates on the 1st, paid on the 8th, $0.50 a share. Held since
+        // April; June's payment was never imported. Each ledger row must stay with its own
+        // month, June shows as calculated, and nothing already received is listed as to come.
+        val ex = listOf(
+            LocalDate.of(2026, 5, 1), LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1),
+            LocalDate.of(2026, 8, 3), LocalDate.of(2026, 9, 1), LocalDate.of(2026, 10, 1)
+        )
+        val ev = ex.map { DivEvent(it, 0.50) }
+        val paid = ex.filter { it.monthValue != 6 }.map { it.withDayOfMonth(8) }
+        val txns = listOf(buy("MO", LocalDate.of(2026, 4, 1), 100.0)) + paid.map { div("MO", it, 50.0) }
+        val r = Dividends.build(today, txns, listOf(DivHeld("MO", 100.0, 1000.0)),
+            listOf(DivInput("MO", price = 50.0, history = ev)))
+        val rec = r.past.filter { it.status == DivStatus.RECEIVED }
+        assertEquals(5, rec.size)
+        for (row in rec) assertEquals(row.exDate!!.withDayOfMonth(8), row.payDate)
+        assertEquals(listOf(LocalDate.of(2026, 6, 1)),
+            r.past.filter { it.status == DivStatus.CALCULATED }.map { it.exDate })
+        assertTrue(r.upcoming.none { it.exDate == LocalDate.of(2026, 10, 1) })
+    }
+
     @Test fun lapsedPayerGetsNoProjectionAndSaysWhy() {
         val ev = (0 until 4).map { DivEvent(LocalDate.of(2023, 3, 10).plusMonths((it * 3).toLong()), 0.5) }
         val r = Dividends.build(today, listOf(buy("OLD", LocalDate.of(2022, 1, 5), 10.0)),

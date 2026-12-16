@@ -325,24 +325,41 @@ object Dividends {
                 ChronoUnit.DAYS.between(input.calExDate, input.calPayDate).takeIf { it in 0..120 }
             } else null
 
+            // How far after an ex-date a ledger row may be and still be that payment. Capped
+            // at one and a half payment gaps (review 2026-12-16, V4): a 90-day window on a
+            // monthly payer holds three payments, so one missing or off-amount row let each
+            // event grab the next month's, shifting every later match and the learned lag.
+            val gap = medianGapDays(sp.regular)
+            val afterDays = if (gap > 0.0) minOf(MATCH_AFTER_DAYS, kotlin.math.ceil(1.5 * gap).toLong())
+                else MATCH_AFTER_DAYS
+
             // First pass over events only to learn the typical pay lag from matched rows.
             data class Pre(val e: DivEvent, val shares: Double, val txn: Txn?)
             val pre = ArrayList<Pre>()
-            for (e in sorted) {
+            // NEWEST event first, each taking the LATEST row in its window (review 2026-12-16,
+            // V4). Matching oldest-first with the earliest or closest row let one missing month
+            // (not imported yet) or one off-amount row push every later event onto the next
+            // month's payment: a monthly payer then showed a received dividend as still to come,
+            // and the learned pay lag grew by a month. Newest-first, each payment is claimed by
+            // the most recent ex-date it can belong to, and a gap stays a gap.
+            for (e in sorted.asReversed()) {
                 val shares = sharesEntitledOf(txnsBySym[sym] ?: emptyList(), e.exDate)
                 if (shares <= EPS) continue
                 val expected = shares * e.amount
                 val hit = unmatched.filter {
                     val d = etDate(it.date)
-                    d >= e.exDate.minusDays(MATCH_BEFORE_DAYS) && d <= e.exDate.plusDays(MATCH_AFTER_DAYS) &&
+                    d >= e.exDate.minusDays(MATCH_BEFORE_DAYS) && d <= e.exDate.plusDays(afterDays) &&
                         abs(abs(it.amount) - expected) <= MATCH_TOLERANCE * expected
-                }.minByOrNull { abs(abs(it.amount) - expected) }
+                // The amount is only a gate. Taking the closest amount picked another month's
+                // row whenever withholding or rounding made it the nearer figure (V4).
+                }.maxByOrNull { it.date }
                 if (hit != null) {
                     unmatched.remove(hit)
                     lags.add(ChronoUnit.DAYS.between(e.exDate, etDate(hit.date)))
                 }
                 pre.add(Pre(e, shares, hit))
             }
+            pre.reverse()    // back to oldest first, the order everything below expects
             val learnedLag = lags.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
             val lag = learnedLag ?: yahooLag ?: if (input.isEtf) 4L else 21L
 
