@@ -1,0 +1,108 @@
+package com.tj.portfolio.net
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Public.com brokerage API - read-only. This first step only proves the connection: it mints
+ * a short-lived access token from the user's secret and asks for the account list. The app
+ * never places, changes or cancels an order.
+ *
+ * Deliberately NOT routed through [Http]: that layer sends a browser User-Agent, hard-codes
+ * timeouts, arms host cooldowns on 403 and empties error bodies - all wrong for an
+ * authenticated broker API. No redirects are followed (an Authorization header must never be
+ * replayed to another host), nothing is cached, and no timers run.
+ */
+object PublicApi {
+    private const val BASE = "https://api.public.com"
+    private const val TOKEN_PATH = "/userapiauthservice/personal/access-tokens"
+    private const val ACCOUNTS_PATH = "/userapigateway/trading/account"
+
+    enum class Status { OK, KEY_REJECTED, RATE_LIMITED, TLS, OFFLINE, SERVER, UNEXPECTED }
+
+    data class TestResult(val status: Status, val message: String, val accounts: Int = -1)
+
+    private class Raw(val code: Int, val body: String)
+
+    private fun call(method: String, path: String, bearer: String?, body: String?): Raw {
+        val conn = URL(BASE + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15000
+            conn.readTimeout = 20000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "Portfolio-Android")
+            conn.setRequestProperty("Accept", "application/json")
+            bearer?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.use { s ->
+                // bounded: an account list is small, and a runaway body must not fill memory
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (buf.size() < 1_000_000) {
+                    val n = s.read(chunk); if (n < 0) break; buf.write(chunk, 0, n)
+                }
+                buf.toString("UTF-8")
+            } ?: ""
+            return Raw(code, text)
+        } finally { conn.disconnect() }
+    }
+
+    /** Mint a 15-minute access token. Returns the token, or a failed [TestResult]. */
+    private fun mint(secret: String): Pair<String?, TestResult?> {
+        val body = JSONObject().put("secret", secret).put("validityInMinutes", 15).toString()
+        val r = call("POST", TOKEN_PATH, null, body)
+        return when {
+            r.code in 200..299 -> {
+                val t = runCatching { JSONObject(r.body).optString("accessToken") }.getOrDefault("")
+                if (t.isBlank()) null to TestResult(Status.UNEXPECTED, "Public answered, but with no access token.")
+                else t to null
+            }
+            r.code == 401 || r.code == 403 -> null to TestResult(
+                Status.KEY_REJECTED, "Public rejected this secret. Check that it was copied in full."
+            )
+            r.code == 429 -> null to TestResult(Status.RATE_LIMITED, "Public says too many requests. Try again in a minute.")
+            r.code >= 500 -> null to TestResult(Status.SERVER, "Public is having trouble (HTTP ${r.code}). Try again later.")
+            else -> null to TestResult(Status.UNEXPECTED, "Unexpected answer from Public (HTTP ${r.code}).")
+        }
+    }
+
+    /** Connect, mint a token, list accounts. Never throws. */
+    suspend fun test(secret: String): TestResult = withContext(Dispatchers.IO) {
+        try {
+            val (token, fail) = mint(secret.trim())
+            if (token == null) return@withContext fail!!
+            val r = call("GET", ACCOUNTS_PATH, token, null)
+            if (r.code !in 200..299) {
+                return@withContext TestResult(
+                    Status.UNEXPECTED,
+                    "The secret works, but the account list failed (HTTP ${r.code})."
+                )
+            }
+            val n = runCatching { JSONObject(r.body).optJSONArray("accounts")?.length() ?: -1 }.getOrDefault(-1)
+            TestResult(
+                Status.OK,
+                if (n >= 0) "Connected - $n account${if (n == 1) "" else "s"} found."
+                else "Connected. The account list came back in a shape I did not expect.",
+                n
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (Http.isTlsFailure(e)) TestResult(
+                Status.TLS,
+                "This tablet does not trust Public's security certificate. Its Android security " +
+                    "certificates are too old."
+            ) else TestResult(Status.OFFLINE, "Could not reach Public: ${e.message ?: "no connection"}.")
+        }
+    }
+}

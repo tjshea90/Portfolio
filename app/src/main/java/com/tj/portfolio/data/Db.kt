@@ -2533,7 +2533,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
      * coincidentally matched (e.g. a hypothetical `sort_key`) would have been silently and
      * permanently dropped from every backup and JSON export, with nothing to flag it.
      */
-    private fun isSecret(k: String) = k == Keys.CLAUDE_KEY || k == Keys.FINNHUB_KEY
+    private fun isSecret(k: String) = k == Keys.CLAUDE_KEY || k == Keys.FINNHUB_KEY || k == Keys.PUBLIC_SECRET
 
     /**
      * Market data the app can rebuild from the network, and "when did THIS phone last do X"
@@ -2586,6 +2586,8 @@ object Keys {
     const val CLAUDE_KEY = "claude_api_key"
     const val CLAUDE_MODEL = "claude_model"
     const val FINNHUB_KEY = "finnhub_api_key"
+    /** Public.com secret, AES-GCM encrypted by SecretBox. Never exported (see isSecret). */
+    const val PUBLIC_SECRET = "public_api_secret"
     const val CASH_OVERRIDE = "cash_override"
     const val USE_CASH_OVERRIDE = "use_cash_override"
     const val REFRESH_SECS = "refresh_secs"
