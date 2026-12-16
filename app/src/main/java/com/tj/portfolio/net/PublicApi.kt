@@ -150,8 +150,19 @@ object PublicApi {
                     val id = java.net.URLEncoder.encode(a.id, "UTF-8")
                     val h = call("GET", "/userapigateway/trading/$id/history?start=$start&end=$end&pageSize=100", token, null)
                     if (h.code in 200..299) {
-                        runCatching { PublicParse.history(h.body, a.id).first }.getOrNull()?.let { hist += it }
-                            ?: problems.add("history could not be read")
+                        val page1 = runCatching { PublicParse.history(h.body, a.id) }.getOrNull()
+                        if (page1 == null) problems.add("history could not be read") else {
+                            okCalls++
+                            hist += page1.first
+                            // Page 1 holds at most 100 rows; one more page (never a loop) when Public says there is more.
+                            val next = page1.second
+                            if (next.isNotBlank() && page1.first.size < MAX_HISTORY) {
+                                val tok = java.net.URLEncoder.encode(next, "UTF-8")
+                                val h2 = call("GET", "/userapigateway/trading/$id/history?start=$start&end=$end&pageSize=100&nextToken=$tok", token, null)
+                                val page2 = if (h2.code in 200..299) runCatching { PublicParse.history(h2.body, a.id).first }.getOrNull() else null
+                                if (page2 != null) hist += page2 else problems.add("older activity could not be loaded")
+                            }
+                        }
                     } else problems.add("history unavailable (HTTP ${h.code})")
                     val l = call("GET", "/userapigateway/trading/$id/taxlots/unrealized", token, null)
                     if (l.code in 200..299) {
