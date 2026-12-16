@@ -313,7 +313,10 @@ private fun TxnRow(t: Txn, onEdit: () -> Unit, onDelete: () -> Unit) {
             )
         }
         IconButton(onClick = onDelete) {
-            Icon(Icons.Filled.Delete, "Delete", tint = redText, modifier = Modifier.size(20.dp))
+            // Read aloud with what it deletes: a list of identical "Delete" buttons gives a
+            // screen-reader user no way to tell which row each one belongs to.
+            Icon(Icons.Filled.Delete, "Delete ${t.type.lowercase()} ${t.symbol.orEmpty()}".trim(),
+                tint = redText, modifier = Modifier.size(20.dp))
         }
     }
 }

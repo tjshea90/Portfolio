@@ -1,7 +1,7 @@
 package com.tj.portfolio.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +22,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -148,7 +149,11 @@ fun Sparkline(
     modifier: Modifier = Modifier,
     color: Color? = null
 ) {
-    val pts = points.filter { it > 0.0 }
+    // Remembered, and the paths built in drawWithCache: this draws on every holding row and
+    // the widget-sized cards, so filtering the list and allocating three paths and a gradient
+    // on every frame of a scroll was pure garbage on the 2 GB tablet. Now they are rebuilt only
+    // when the points, the size or the colour change.
+    val pts = remember(points) { points.filter { it > 0.0 } }
     if (pts.size < 2) {
         Box(modifier)
         return
@@ -163,7 +168,7 @@ fun Sparkline(
     val max = maxOf(pts.max(), if (baseline > 0) baseline else pts.max())
     val span = (max - min).let { if (it < 1e-9) 1.0 else it }
 
-    Canvas(modifier) {
+    Spacer(modifier.drawWithCache {
         val w = size.width
         val h = size.height
         val pad = h * 0.12f
@@ -173,24 +178,14 @@ fun Sparkline(
         // ROUND 58: DP, NOT RAW PIXELS. `DrawScope` measures in physical pixels, so the
         // literals here were about 1.1dp of line on an xhdpi screen and roughly 0.8dp on the
         // ~400dpi panel this app actually runs on - a hairline, and the same figure produced
-        // a visibly different weight on every different phone. `DrawScope` is a `Density`,
-        // so converting costs nothing and is right everywhere.
-        val lineStroke = 1.6.dp.toPx()
+        // a visibly different weight on every different phone. The cache scope is a
+        // `Density` too, so converting costs nothing and is right everywhere.
+        val lineStroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val dash = 2.5.dp.toPx()
         val gap = 2.5.dp.toPx()
-
-        if (baseline > 0.0) {
-            val by = y(baseline)
-            var sx = 0f
-            while (sx < w) {
-                drawLine(
-                    Color.Gray.copy(alpha = 0.45f),
-                    Offset(sx, by), Offset(minOf(sx + dash, w), by),
-                    strokeWidth = 1.dp.toPx()
-                )
-                sx += dash + gap
-            }
-        }
+        val baseStroke = 1.dp.toPx()
+        val baseColor = Color.Gray.copy(alpha = 0.45f)
+        val by = if (baseline > 0.0) y(baseline) else 0f
 
         val path = Path().apply {
             moveTo(x(0), y(pts[0]))
@@ -202,16 +197,20 @@ fun Sparkline(
             lineTo(0f, h)
             close()
         }
-        drawPath(
-            fill,
-            Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.20f), lineColor.copy(alpha = 0f)))
-        )
-        drawPath(
-            path,
-            lineColor,
-            style = Stroke(width = lineStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-    }
+        val brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.20f), lineColor.copy(alpha = 0f)))
+
+        onDrawBehind {
+            if (baseline > 0.0) {
+                var sx = 0f
+                while (sx < w) {
+                    drawLine(baseColor, Offset(sx, by), Offset(minOf(sx + dash, w), by), strokeWidth = baseStroke)
+                    sx += dash + gap
+                }
+            }
+            drawPath(fill, brush)
+            drawPath(path, lineColor, style = lineStroke)
+        }
+    })
 }
 
 /**
