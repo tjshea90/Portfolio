@@ -56,3 +56,4 @@ ones, so `ship.sh` can always compute the next versionCode correctly.
 | v9.3 | code 112 | 2026-12-16T00:31Z | v9.3: Public.com read-only connection test (Settings card, Keystore-encrypted secret, excluded from backups)
 | v9.4 | code 113 | 2026-12-16T01:16Z | v9.4: Public.com read-only view - positions, cash, buying power, open orders; Ally | Public | Both switch with combined totals
 | v9.5 | code 114 | 2026-12-16T01:44Z | v9.5: Public view gains Activity (90 days) and Tax lots sections
+| v9.6 | code 115 | 2026-12-16T05:03Z | v9.6: Public fixes (duplicate-key crash, save-after-test, stale-secret fence, activity paging), reader renderer-crash guard, small UI fixes, and the account-value graph (1D-All, Ally/Public/Both)
