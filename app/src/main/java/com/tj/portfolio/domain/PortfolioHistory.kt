@@ -187,17 +187,25 @@ object PortfolioHistory {
         val points = ArrayList(if (drop > 0) pts.subList(drop, pts.size) else pts)
         if (points.isEmpty()) return Result(emptyList(), 0.0, partial, false)
 
-        var approx = false
-        if (live != null && live.isFinite() && live > 0.0) {
-            val nowS = nowMs / 1000L
-            val last = points.last()
-            if (abs(last.close - live) > max(1.0, live * 0.005)) approx = true
-            if (nowS > last.t) points += ChartPoint(nowS, live) else points[points.lastIndex] = ChartPoint(last.t, live)
-        }
-
         var baseline = 0.0
         if (range == ChartRange.D1) baseline = baselineValue(h, px, dayStart)
-        return Result(points, baseline, partial, approx)
+        return withLive(Result(points, baseline, partial, false), live, nowMs)
+    }
+
+    /**
+     * Puts the live total at the right-hand tip: replaces the last point when it is not newer,
+     * otherwise adds one. Cheap, so the caller can redo it on every quote tick without
+     * rebuilding the history. [Result.approximate] says the live total differs from the replayed
+     * one by more than rounding (manual overrides, a missing buy) - the history is not bent to fit.
+     */
+    fun withLive(r: Result, live: Double?, nowMs: Long): Result {
+        if (live == null || !live.isFinite() || live <= 0.0 || r.points.isEmpty()) return r
+        val pts = ArrayList(r.points)
+        val last = pts.last()
+        val approx = abs(last.close - live) > max(1.0, live * 0.005)
+        val nowS = nowMs / 1000L
+        if (nowS > last.t) pts += ChartPoint(nowS, live) else pts[pts.lastIndex] = ChartPoint(last.t, live)
+        return Result(pts, r.baseline, r.partial, approx)
     }
 
     /** Yesterday's close value: the state before the first candle's day, valued at each symbol's previous close. */
