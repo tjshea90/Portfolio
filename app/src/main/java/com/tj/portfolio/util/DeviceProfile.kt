@@ -6,7 +6,7 @@ import android.content.Context
 /**
  * WHAT KIND OF DEVICE THIS IS (2026-10-27) — the app now runs on an Android 10 Go tablet
  * (MediaTek MT8168: four Cortex-A53 cores at 2 GHz, 2 GB RAM or less, eMMC storage, a per-app
- * heap near 192 MB). Android marks such hardware `isLowRamDevice`, and that one flag is what the
+ * heap of only 128 MB). Android marks such hardware `isLowRamDevice`, and that one flag is what the
  * app keys its concurrency and heap-cache sizes on, so nothing is guessed from a model name and
  * a phone with plenty of RAM behaves exactly as before.
  *

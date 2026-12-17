@@ -170,13 +170,13 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             TextButton(onClick = { vm.setSetting(Keys.CLAUDE_KEY, claudeKey); vm.loadModels() }) { Text("Load models") }
         }
         Text(
-            "Used for screenshot import and the Advice tab. Stored only on this phone: it is " +
+            "Used for screenshot import and the Advice tab. Stored only on this device: it is " +
                 "left out of the app's backup export, and the database it lives in is excluded " +
                 "from Android's cloud backup too. " +
                 // Only Android 12+ (data_extraction_rules.xml) carries the database in a direct
                 // device-to-device transfer; below that backup_rules.xml excludes it too.
                 if (android.os.Build.VERSION.SDK_INT >= 31)
-                    "A direct phone-to-phone transfer still carries everything across."
+                    "A direct device-to-device transfer still carries everything across."
                 else "To move your portfolio to another device, use Backup and restore below.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -319,7 +319,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             if (newsStats.second <= 0L) "-" else Fmt.relative(newsStats.second)
         )
         Text(
-            "Headlines are saved on this phone, so the Feed opens instantly and a refresh " +
+            "Headlines are saved on this device, so the Feed opens instantly and a refresh " +
                 "only fetches what is new instead of downloading everything again. Anything " +
                 "older than a month is deleted automatically.",
             style = MaterialTheme.typography.bodySmall,
@@ -359,7 +359,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             if (chartStats.second <= 0L) "-" else Fmt.relative(chartStats.second)
         )
         Text(
-            "Every chart you open is kept on the phone, one per stock per time range, so " +
+            "Every chart you open is kept on the device, one per stock per time range, so " +
                 "coming back to it draws instantly and switching apps never blanks it. " +
                 "Each range is refreshed on its own clock - a five-minute chart every five " +
                 "minutes, a five-year chart once a day - and pulling down on a stock always " +
@@ -1090,7 +1090,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Replace all DELETES every transaction, override, watchlist symbol and " +
-                            "import record on this phone first, so you end up with exactly what " +
+                            "import record on this device first, so you end up with exactly what " +
                             "the file holds. That is what you want when moving to a new device, " +
                             "and nothing else.",
                         // Text takes `redText`, never the fill `Red` - Round 66 audit, REG-5.
@@ -1129,7 +1129,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         ConfirmDialog(
             title = "Delete everything and replace it?",
             message = "Every transaction, override, watchlist symbol and import record on " +
-                "this phone is deleted first, then the file is loaded. This cannot be " +
+                "this device is deleted first, then the file is loaded. This cannot be " +
                 "undone. Choose Merge instead unless you are setting up a new device.",
             confirmText = "Delete and replace",
             onDismiss = { confirmReplace = null },

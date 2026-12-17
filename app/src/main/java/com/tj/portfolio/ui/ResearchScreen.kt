@@ -754,19 +754,19 @@ fun ResearchScreen(
                         Text(
                             when (section) {
                                 Section.ETFS ->
-                                    "About a thousand funds screened on this phone from free feeds, and " +
+                                    "About a thousand funds screened on this device from free feeds, and " +
                                         "the best of them read in depth - five years of weekly " +
                                         "prices and what they hold. Scored here, not " +
                                         "recommendations. Ask Claude at the top for a researched " +
                                         "list that weighs today's news and your portfolio."
                                 Section.DAY_TRADING ->
-                                    "Screened on this phone from the same free feeds, right " +
+                                    "Screened on this device from the same free feeds, right " +
                                         "now - not a prediction of what rises next, and not " +
                                         "recommendations. Ask Claude below for the specific " +
                                         "reason each name is in play today, and the specific " +
                                         "risk that could invalidate it - it can search the web."
                                 else ->
-                                    "Whole-market lists built on this phone from free feeds, and " +
+                                    "Whole-market lists built on this device from free feeds, and " +
                                         "scored here - not recommendations. Every score shows its " +
                                         "reasons."
                             },

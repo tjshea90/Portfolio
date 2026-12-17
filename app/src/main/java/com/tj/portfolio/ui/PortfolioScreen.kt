@@ -626,7 +626,7 @@ private fun FoundBackupCard(
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         StatCard {
             Text(
-                "There is a portfolio backup on this phone",
+                "There is a portfolio backup on this device",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = accentText
@@ -636,7 +636,7 @@ private fun FoundBackupCard(
                 if (fromSnapshot)
                     "This app has no transactions yet, but Android brought back one of the " +
                         "private daily copies it keeps - which is what you would expect after " +
-                        "reinstalling from a phone backup. Restoring brings back every " +
+                        "reinstalling from a device backup. Restoring brings back every " +
                         "transaction, override and watchlist symbol it holds."
                 else
                     "This app has no transactions yet, but the automatic copy it keeps in " +

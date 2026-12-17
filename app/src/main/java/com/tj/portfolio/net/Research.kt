@@ -623,7 +623,7 @@ object Research {
             "25 and your own funds, otherwise estimated from the same prices plus the current " +
             "yield (marked ≈). For the top 25, what the fund holds (Yahoo's top ten, sectors " +
             "and credit ratings) and what analysts think of those holdings. Scores are " +
-            "computed on the phone: long-run return 20, one-year-hold consistency 20, " +
+            "computed on the device: long-run return 20, one-year-hold consistency 20, " +
             "momentum 18, risk-adjusted return 8, cost 14, fund quality 12, holdings 8. " +
             "Leveraged and inverse funds are excluded, and where several funds track the same " +
             "thing only the best-scoring one takes a place - the rest are named on its card. " +
@@ -742,7 +742,7 @@ object Research {
         "Yahoo Finance predefined screeners and trending tickers; r/wallstreetbets mention " +
             "counts via Tradestie and ApeWisdom; headline counts from the app's own market " +
             "news feeds; analyst consensus and price targets from Nasdaq's public API, for " +
-            "the rows on screen only. Scores are computed on the phone from those numbers, " +
+            "the rows on screen only. Scores are computed on the device from those numbers, " +
             "with the analyst view blended in at 30% where there is one."
 
     // ----------------------------------------------------------------- trending
