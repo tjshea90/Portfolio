@@ -1815,3 +1815,11 @@ no app-logic change. No escalation.
 ## Do this next
 
 Nothing pending — await Tj's next request.
+
+## v9.8 (AI Hub review 9.7) — Tj's request: apply the audited Settings fixes
+- [x] Copy JSON: no false success on empty/oversize export (SettingsScreen)
+- [x] Settings shows age of Downloads/Portfolio copy (red if >3 days stale)
+- [x] API-key fields debounced (DebouncedCommit); Load models flushes first
+- [x] User-visible "phone" -> "device"; DeviceProfile heap comment fixed
+- [x] Cache statistics cards moved to after Data safety (pure move)
+- [ ] Release v9.8 (code 117) via android.yml, record-release.sh after green
