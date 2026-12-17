@@ -12,8 +12,8 @@ android {
         applicationId = "com.tj.portfolio"
         minSdk = 26
         targetSdk = 36
-        versionCode = 116
-        versionName = "9.7"
+        versionCode = 117
+        versionName = "9.8"
     }
 
     signingConfigs {
