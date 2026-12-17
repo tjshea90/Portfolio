@@ -110,6 +110,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
     var rateTick by remember { mutableIntStateOf(0) }
     val modelChosen = remember(model, infoTick) { vm.modelChosen() }
     val snapshotAt = remember(infoTick) { vm.lastAutoBackup() }
+    val autosaveAt = remember(infoTick) { vm.lastAutosave() }
     val snapshotCount = remember(infoTick) { vm.snapshotCount() }
     val appVersionText = remember { appVersion(ctx) }
     val signerText = remember { signerShort(ctx) }
@@ -147,7 +148,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         SectionHeader("Claude API")
         OutlinedTextField(
             value = claudeKey,
-            onValueChange = { claudeKey = it.trim(); vm.setSetting(Keys.CLAUDE_KEY, claudeKey) },
+            onValueChange = { claudeKey = it.trim() },
             label = { Text("Anthropic API key (sk-ant-...)") },
             singleLine = true,
             visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None
@@ -160,9 +161,13 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             ),
             modifier = Modifier.fillMaxWidth()
         )
+        // One write 400 ms after typing stops (and on leaving the tab) instead of one
+        // synchronous SQLite write per keystroke on the main thread.
+        DebouncedCommit(claudeKey) { vm.setSetting(Keys.CLAUDE_KEY, it) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
-            TextButton(onClick = { vm.loadModels() }) { Text("Load models") }
+            // loadModels reads the key from the database: flush a still-pending edit first.
+            TextButton(onClick = { vm.setSetting(Keys.CLAUDE_KEY, claudeKey); vm.loadModels() }) { Text("Load models") }
         }
         Text(
             "Used for screenshot import and the Advice tab. Stored only on this phone: it is " +
@@ -224,7 +229,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         SectionHeader("Market data")
         OutlinedTextField(
             value = finnhubKey,
-            onValueChange = { finnhubKey = it.trim(); vm.setSetting(Keys.FINNHUB_KEY, finnhubKey) },
+            onValueChange = { finnhubKey = it.trim() },
             label = { Text("Finnhub API key (optional)") },
             singleLine = true,
             visualTransformation = if (showFinnhub) androidx.compose.ui.text.input.VisualTransformation.None
@@ -238,6 +243,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             },
             modifier = Modifier.fillMaxWidth()
         )
+        DebouncedCommit(finnhubKey) { vm.setSetting(Keys.FINNHUB_KEY, it) }
         Text(
             "Quotes come from Yahoo Finance by default and need no key. A free Finnhub key is " +
                 "used as a fallback if Yahoo is unreachable, and delayed Stooq data as a last " +
@@ -843,9 +849,21 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                 // just because it started in a click handler - the clipboard write itself
                 // has to be on the main thread, so only the export moves off it.
                 vm.exportJsonAsync { json ->
+                    // An empty string means the export failed: copying it would overwrite the
+                    // clipboard with nothing and still say "copied". setPrimaryClip can also
+                    // throw on a very large backup (Binder limit).
+                    if (json.isBlank()) {
+                        vm.toast("Couldn't read your data - nothing was copied")
+                        return@exportJsonAsync
+                    }
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("portfolio backup", json))
-                    vm.toast("Backup JSON copied to clipboard")
+                    val ok = runCatching {
+                        cm.setPrimaryClip(ClipData.newPlainText("portfolio backup", json))
+                    }.isSuccess
+                    vm.toast(
+                        if (ok) "Backup JSON copied to clipboard"
+                        else "Too big for the clipboard - use \"Back up to Downloads\" instead"
+                    )
                 }
             }, modifier = Modifier.weight(1f)) { Text("Copy JSON") }
             Spacer(Modifier.width(8.dp))
@@ -911,6 +929,18 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                 lastBackup = vm.lastBackup()
                 infoTick++
             })
+        }
+        if (autoBackup || autosaveAt > 0) {
+            val stale = autoBackup && autosaveAt > 0 &&
+                System.currentTimeMillis() - autosaveAt > 3 * 86_400_000L
+            Text(
+                if (autosaveAt > 0)
+                    "Copy in Downloads/Portfolio (survives uninstall): updated ${Fmt.relative(autosaveAt)}"
+                else "Copy in Downloads/Portfolio (survives uninstall): not written yet",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (stale) redText else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
         // GATED ON SNAPSHOTS EXISTING, not on the daily-backup clock (full test 2026-09-23,
         // A-4): the before-delete / before-wipe / before-replace snapshots never set that
