@@ -302,120 +302,6 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // ---- what the app is REALLY asking of its providers
-        //
-        // Every other claim on this screen is an argument; this is the measurement. If a
-        // feed ever does start refusing, "how hard are we actually hitting them?" should be
-        // answerable on the phone rather than estimated from the source.
-        val rate = remember(infoTick, rateTick, refresh) {
-            com.tj.portfolio.net.Http.requestsLastHour()
-        }
-        // ---- the headline cache
-        val newsStats = remember(infoTick) { vm.newsCacheStats() }
-        SectionHeader("Saved headlines")
-        KeyValue("Stories kept", newsStats.first.toString())
-        KeyValue(
-            "Oldest",
-            if (newsStats.second <= 0L) "-" else Fmt.relative(newsStats.second)
-        )
-        Text(
-            "Headlines are saved on this device, so the Feed opens instantly and a refresh " +
-                "only fetches what is new instead of downloading everything again. Anything " +
-                "older than a month is deleted automatically.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(
-            onClick = { vm.clearNewsCache(); infoTick++ },
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) { Text("Clear saved headlines") }
-
-        // ---- the fundamentals cache. Same measurement principle as the request meter
-        // above: the analyst history is by far the biggest thing this app stores per
-        // symbol, so what it is actually holding should be visible on the phone rather
-        // than estimated from the source.
-        val fundStats = remember(infoTick) { vm.fundamentalsCacheStats() }
-        SectionHeader("Saved company data")
-        KeyValue("Records kept", fundStats.first.toString())
-        KeyValue(
-            "Size on disk",
-            if (fundStats.second <= 0L) "-" else Fmt.compact(fundStats.second.toDouble()) + " chars"
-        )
-        Text(
-            "The statistics, analyst ratings and earnings estimates behind each stock's " +
-                "page are saved here, so opening a stock you looked at earlier is instant " +
-                "and offline. Company numbers are refreshed every few hours and analyst " +
-                "ratings twice a day; anything untouched for a month is deleted.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        // ---- the price-chart cache (Round 58)
-        val chartStats = remember(infoTick) { vm.chartCacheStats() }
-        SectionHeader("Saved price charts")
-        KeyValue("Charts kept", chartStats.first.toString())
-        KeyValue(
-            "Newest",
-            if (chartStats.second <= 0L) "-" else Fmt.relative(chartStats.second)
-        )
-        Text(
-            "Every chart you open is kept on the device, one per stock per time range, so " +
-                "coming back to it draws instantly and switching apps never blanks it. " +
-                "Each range is refreshed on its own clock - a five-minute chart every five " +
-                "minutes, a five-year chart once a day - and pulling down on a stock always " +
-                "fetches a fresh one whatever the clock says.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(
-            onClick = { vm.clearChartCache(); infoTick++ },
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) { Text("Clear saved charts") }
-
-        // ---- the downloaded-page cache (Round 56)
-        val httpStats = remember(infoTick) { vm.httpCacheStats() }
-        SectionHeader("Saved downloads")
-        KeyValue("Pages kept", httpStats.first.toString())
-        KeyValue(
-            "Size on disk",
-            if (httpStats.second <= 0L) "-"
-            else Fmt.compact(httpStats.second.toDouble()) + " chars"
-        )
-        Text(
-            "Every feed and data file the app downloads is kept here with the tag the " +
-                "server gave it. Next time, the app sends that tag and the server usually " +
-                "answers \"nothing has changed\" with no data at all - so a page that has " +
-                "not been updated is never downloaded twice, even after the app is closed " +
-                "and reopened. Anything untouched for a month is deleted.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(
-            onClick = { vm.clearHttpCache(); infoTick++ },
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) { Text("Clear saved downloads") }
-
-        SectionHeader("Requests in the last hour")
-        if (rate.isEmpty()) {
-            Text(
-                "Nothing yet this session.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            rate.forEach { (host, n) ->
-                KeyValue(host, n.toString())
-            }
-            KeyValue("Total", com.tj.portfolio.net.Http.totalLastHour().toString())
-            Text(
-                "Counted since the app started, per provider, over a rolling hour. Pull " +
-                    "down on this screen to update the figures.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-
         SectionHeader("Day Trading")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -971,6 +857,120 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             color = accentText,
             modifier = Modifier.padding(top = 6.dp)
         )
+
+        // ---- what the app is REALLY asking of its providers
+        //
+        // Every other claim on this screen is an argument; this is the measurement. If a
+        // feed ever does start refusing, "how hard are we actually hitting them?" should be
+        // answerable on the phone rather than estimated from the source.
+        val rate = remember(infoTick, rateTick, refresh) {
+            com.tj.portfolio.net.Http.requestsLastHour()
+        }
+        // ---- the headline cache
+        val newsStats = remember(infoTick) { vm.newsCacheStats() }
+        SectionHeader("Saved headlines")
+        KeyValue("Stories kept", newsStats.first.toString())
+        KeyValue(
+            "Oldest",
+            if (newsStats.second <= 0L) "-" else Fmt.relative(newsStats.second)
+        )
+        Text(
+            "Headlines are saved on this device, so the Feed opens instantly and a refresh " +
+                "only fetches what is new instead of downloading everything again. Anything " +
+                "older than a month is deleted automatically.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = { vm.clearNewsCache(); infoTick++ },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+        ) { Text("Clear saved headlines") }
+
+        // ---- the fundamentals cache. Same measurement principle as the request meter
+        // above: the analyst history is by far the biggest thing this app stores per
+        // symbol, so what it is actually holding should be visible on the phone rather
+        // than estimated from the source.
+        val fundStats = remember(infoTick) { vm.fundamentalsCacheStats() }
+        SectionHeader("Saved company data")
+        KeyValue("Records kept", fundStats.first.toString())
+        KeyValue(
+            "Size on disk",
+            if (fundStats.second <= 0L) "-" else Fmt.compact(fundStats.second.toDouble()) + " chars"
+        )
+        Text(
+            "The statistics, analyst ratings and earnings estimates behind each stock's " +
+                "page are saved here, so opening a stock you looked at earlier is instant " +
+                "and offline. Company numbers are refreshed every few hours and analyst " +
+                "ratings twice a day; anything untouched for a month is deleted.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // ---- the price-chart cache (Round 58)
+        val chartStats = remember(infoTick) { vm.chartCacheStats() }
+        SectionHeader("Saved price charts")
+        KeyValue("Charts kept", chartStats.first.toString())
+        KeyValue(
+            "Newest",
+            if (chartStats.second <= 0L) "-" else Fmt.relative(chartStats.second)
+        )
+        Text(
+            "Every chart you open is kept on the device, one per stock per time range, so " +
+                "coming back to it draws instantly and switching apps never blanks it. " +
+                "Each range is refreshed on its own clock - a five-minute chart every five " +
+                "minutes, a five-year chart once a day - and pulling down on a stock always " +
+                "fetches a fresh one whatever the clock says.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = { vm.clearChartCache(); infoTick++ },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+        ) { Text("Clear saved charts") }
+
+        // ---- the downloaded-page cache (Round 56)
+        val httpStats = remember(infoTick) { vm.httpCacheStats() }
+        SectionHeader("Saved downloads")
+        KeyValue("Pages kept", httpStats.first.toString())
+        KeyValue(
+            "Size on disk",
+            if (httpStats.second <= 0L) "-"
+            else Fmt.compact(httpStats.second.toDouble()) + " chars"
+        )
+        Text(
+            "Every feed and data file the app downloads is kept here with the tag the " +
+                "server gave it. Next time, the app sends that tag and the server usually " +
+                "answers \"nothing has changed\" with no data at all - so a page that has " +
+                "not been updated is never downloaded twice, even after the app is closed " +
+                "and reopened. Anything untouched for a month is deleted.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = { vm.clearHttpCache(); infoTick++ },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+        ) { Text("Clear saved downloads") }
+
+        SectionHeader("Requests in the last hour")
+        if (rate.isEmpty()) {
+            Text(
+                "Nothing yet this session.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            rate.forEach { (host, n) ->
+                KeyValue(host, n.toString())
+            }
+            KeyValue("Total", com.tj.portfolio.net.Http.totalLastHour().toString())
+            Text(
+                "Counted since the app started, per provider, over a rolling hour. Pull " +
+                    "down on this screen to update the figures.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
 
         // ---- crash log
         //
