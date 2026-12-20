@@ -237,6 +237,13 @@ locally first even though the workflow runs it again.
 `bash ship.sh --local "note"` is the fallback for when GitHub is unavailable:
 it builds and signs here instead, and needs the keystore present.
 
+## Cut-off handoff rule (Tj, 2026-12-20, permanent)
+
+Any session can be cut off by a usage limit at any moment, and the next session may be a different Claude account that has nothing but this GitHub repo. So:
+- **Before any work:** read `CLAUDE.md` and `HANDOFF.md`, then what they point to (`CHECKPOINT.md`, `TASKS.md`).
+- **During work:** commit and push after every finished step, never only at the end: `bash tools/ckpt.sh "did" "next"`. It pushes the work branch and `tools/push.sh` fast-forwards `main`. Work that is not pushed does not exist for the next account.
+- **Keep the handoff current at every push:** `HANDOFF.md` (the entry point) and `CHECKPOINT.md` (the card `ckpt.sh` rewrites) must together always say what is done, what is in progress, the exact next step, the files touched (name them in ckpt's "did" text) and how to resume (branch and commands). If something in `HANDOFF.md` is no longer true, fix it in the same push.
+
 ## Before your usage runs out
 
 You will usually get no warning, which is why level 2 is per-step rather than
