@@ -244,6 +244,12 @@ Any session can be cut off by a usage limit at any moment, and the next session 
 - **During work:** commit and push after every finished step, never only at the end: `bash tools/ckpt.sh "did" "next"`. It pushes the work branch and `tools/push.sh` fast-forwards `main`. Work that is not pushed does not exist for the next account.
 - **Keep the handoff current at every push:** `HANDOFF.md` (the entry point) and `CHECKPOINT.md` (the card `ckpt.sh` rewrites) must together always say what is done, what is in progress, the exact next step, the files touched (name them in ckpt's "did" text) and how to resume (branch and commands). If something in `HANDOFF.md` is no longer true, fix it in the same push.
 
+## Audit and improvement rule (Tj, 2026-12-21, permanent)
+
+Added on top of the standing rules in this file; it changes and removes none of them. In Tj's words:
+
+> If I ask claude to audit or look for improvements in apps, do not make up improvements if there are none or if they are likely to cause regressions. It is a legitimate response for claude to respond that it could not find updates or changes worth building into the app. Updates and changes must be legitimate and worth building, and unlikely to cause regressions or problems or slow down the app or waste battery.
+
 ## Before your usage runs out
 
 You will usually get no warning, which is why level 2 is per-step rather than
