@@ -1,5 +1,18 @@
 # TASKS — the current job
 
+## Tj's request, 2026-12-22 (his words) — speed profile (all his apps)
+
+> Make the best profile possible for all of my apps. If the profile can be made to make any app faster, build it. And they should do the profile on install so they run as fast as possible immediately after installing
+
+Branch claude/speed-profile -> main. No library added. Findings of the fresh review and what was done: the last box.
+
+- [x] S1 Every release carries a profile of the WHOLE app, made from its final dex files (`tools/SpeedProfile.java`, `gradle/speed-profile.gradle`; the build fails when a method is missing, `android.yml` checks the APK again)
+- [x] S2 The phone (Android 17) compiles it during the install by itself; the tablet (Android 10) is told to right after an update (`UpdatedReceiver`, `SpeedUp`) or 4 s after the first start of a first install; once per install, three tries (`SpeedUpTest`)
+- [x] S3 Settings > App speed says whether this install runs as machine code
+- [x] S4 Measured on emulators, 12 runs each, released v9.8 with and without the profile: Android 10 cold start 1026 -> 858 ms, processor time of six swipes 445 -> 206 ms, a 25 s random walk through the app 6.6 -> 3.8 s of processor time, 90th percentile frame 134 -> 95 ms; Android 17 main-thread work of the same walk 1268 -> 469 ms. Cost: about 15 MB of storage and up to 18 MB more memory (shared file pages), the same as after a night on the charger until now
+- [x] S5 Fresh review (one reviewer): a one-minute "restart when left" was taken out again because it could end a paid Claude request; the rest were wordings and a test jar
+- [ ] S6 Ship v9.9 (code 118): tests.yml green on the branch, main fast-forwarded, android.yml full build, record-release
+
 ## Tj's request, 2026-12-16 (his words) — thorough review
 
 > Do a thorough review of the portfolio app on my github and make any improvements

@@ -6,8 +6,8 @@ This file does not repeat the live state, because a hand-written copy goes stale
 **`CHECKPOINT.md`**, rewritten by `bash tools/ckpt.sh "did" "next"` at every step: what was just done (with the files
 touched), "Do this next", what is uncommitted, and the last ten checkpoints. Open work: the `[ ]` boxes of `TASKS.md`.
 
-## Where things stand (2026-12-20)
-- **Done:** v9.8 (code 117) released and recorded in `BUILDLOG.md` (commit `1859a3d`).
+## Where things stand (2026-12-22)
+- **Done:** v9.8 (code 117) released and recorded in `BUILDLOG.md` (commit `1859a3d`). v9.9 (code 118) = the speed profile (TASKS.md, first block; branch `claude/speed-profile`); released when its line is in `BUILDLOG.md`.
 - **In progress / next:** see `CHECKPOINT.md` "Do this next" and the open boxes in `TASKS.md`.
 
 ## How to resume

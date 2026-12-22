@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         // there is deliberately no unregister, because the callback IS the process.
         com.tj.portfolio.util.MemoryTrim.installProcessWide(applicationContext)
         // A first install on Android 10 (UpdatedReceiver does the updates); nothing to do once this version is compiled.
-        if (SpeedUp.needed(this)) application.let { a -> SpeedUp.later(a) { compiled -> if (compiled) SpeedUp.endWhenCached(a) } }
+        SpeedUp.later(this, null)
         enableEdgeToEdge()
         setContent {
             // Asked once, on the first offline refresh - see SyncService.askNotifications.

@@ -13,7 +13,7 @@ set -u
 MIRROR="https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented"
 REPO="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
 bad=0
-for v in 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do   # SDK 34, SDK 36
+for v in 10-robolectric-5803371-i7 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do   # SDK 29 (SpeedUpTest), SDK 34, SDK 36
   d="$REPO/$v"; f="android-all-instrumented-$v"
   if [ -s "$d/$f.jar" ] && [ -s "$d/$f.pom" ]; then echo "  OK    android-all $v already cached"; continue; fi
   mkdir -p "$d" || { bad=1; continue; }
