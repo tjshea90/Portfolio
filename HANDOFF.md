@@ -7,7 +7,7 @@ This file does not repeat the live state, because a hand-written copy goes stale
 touched), "Do this next", what is uncommitted, and the last ten checkpoints. Open work: the `[ ]` boxes of `TASKS.md`.
 
 ## Where things stand (2026-12-22)
-- **Done:** v9.8 (code 117) released and recorded in `BUILDLOG.md` (commit `1859a3d`). v9.9 (code 118) = the speed profile (TASKS.md, first block; branch `claude/speed-profile`); released when its line is in `BUILDLOG.md`.
+- **Done:** v9.9 (code 118) released and recorded in `BUILDLOG.md`: the speed profile (TASKS.md, first block).
 - **In progress / next:** see `CHECKPOINT.md` "Do this next" and the open boxes in `TASKS.md`.
 
 ## How to resume

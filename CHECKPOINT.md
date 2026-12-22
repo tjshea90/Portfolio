@@ -1,13 +1,13 @@
 # CHECKPOINT 1819 — read me first, then TASKS.md
 
-**Written:** 2026-12-22T10:20:00Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
+**Written:** 2026-12-22T10:30:00Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
 **Branch:** `claude/speed-profile` · **builds on:** `04b3cca9` (this checkpoint is the commit after it)
 
 ## Just done
-v9.9 (code 118), the speed profile (TASKS.md, first block): written, reviewed, tests.yml green on the branch (run 51028134128), main fast-forwarded, android.yml full build dispatched. Files: tools/SpeedProfile.java, gradle/speed-profile.gradle, SpeedUp.java, UpdatedReceiver.kt, MainActivity.kt, SettingsScreen.kt (App speed), manifest, SpeedUpTest.java, tools/robolectric-jars.sh, android.yml (profile check).
+v9.9 (code 118) RELEASED and recorded: https://github.com/tjshea90/Portfolio/releases/tag/v9.9 (android.yml run 51029145105 green, emulator smoke test included). The whole app is compiled right after an install (TASKS.md, first block).
 
 ## Do this next
-Check that Release v9.9 exists (android.yml on main). Green: `bash tools/record-release.sh v9.9 "v9.9: the whole app is compiled right after an install (speed profile), Settings shows App speed"`. Red: read the run, fix, dispatch again (never ship v9.9 twice).
+Nothing open. Waiting for what Tj sees on the tablet and the phone: Settings > App speed says "The whole app is compiled". Not run on the real devices.
 
 *(resuming? CLAUDE.md's "FIRST ACTION OF EVERY SESSION" comes before "Starting a session" — do that one first, or autosave stays off all session.)*
 
