@@ -17,3 +17,6 @@ class UpdatedReceiver : BroadcastReceiver() {
         SpeedUp.afterUpdate(app, goAsync()) { compiled -> if (compiled && SpeedUp.unused()) Process.killProcess(Process.myPid()) }
     }
 }
+
+/** For Settings: is this install running as machine code? Reads files, so not on the main thread. */
+fun appSpeedLine(c: Context): String = SpeedUp.status(c).removePrefix("speed: ").replaceFirstChar { it.uppercase() } + "."

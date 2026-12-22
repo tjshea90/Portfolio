@@ -181,7 +181,9 @@ jobs:
       # Check the artifact, not just the input.
       - name: Verify the APK signature
         if: steps.mode.outputs.full == 'true'
-        run: bash tools/verify-apk.sh app/build/outputs/apk/release/app-release.apk
+        run: |
+          bash tools/verify-apk.sh app/build/outputs/apk/release/app-release.apk
+          java tools/SpeedProfile.java check app/build/outputs/apk/release/app-release.apk
 
       # ---- THE RELEASE APK ITSELF IS RUN BEFORE ANYTHING IS PUBLISHED (2026-09-22b).
       # The release build is minified by R8 now, the one step that can break an app every unit

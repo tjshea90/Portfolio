@@ -36,12 +36,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tj.portfolio.appSpeedLine
 import com.tj.portfolio.data.Db
 import com.tj.portfolio.data.Keys
 import com.tj.portfolio.domain.Ledger
@@ -971,6 +975,17 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
+
+        // ---- whether Android has turned this install into machine code (SpeedUp, v9.9)
+        val speedLine by produceState("Checking...", infoTick) {
+            value = withContext(Dispatchers.IO) { appSpeedLine(ctx) }
+        }
+        SectionHeader("App speed")
+        Text(
+            speedLine,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         // ---- crash log
         //
