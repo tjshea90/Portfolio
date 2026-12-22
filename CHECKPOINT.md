@@ -1,20 +1,13 @@
 # CHECKPOINT 1819 — read me first, then TASKS.md
 
-**Written:** 2026-12-17T04:17:58Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
-**Branch:** `claude/aihub-portfolio-review-f7lnws` · **builds on:** `04b3cca9` (this checkpoint is the commit after it)
+**Written:** 2026-12-22T10:20:00Z · **tests:** all 2 fast checks green (gradle suite: see ship.sh)
+**Branch:** `claude/speed-profile` · **builds on:** `04b3cca9` (this checkpoint is the commit after it)
 
 ## Just done
-gated v9.8 (code 117) and pushed it: checkinit, the full unit suite and the
-versionCode check all passed here. NOT yet built - GitHub has not been asked.
+v9.9 (code 118), the speed profile (TASKS.md, first block): written, reviewed, tests.yml green on the branch (run 51028134128), main fast-forwarded, android.yml full build dispatched. Files: tools/SpeedProfile.java, gradle/speed-profile.gradle, SpeedUp.java, UpdatedReceiver.kt, MainActivity.kt, SettingsScreen.kt (App speed), manifest, SpeedUpTest.java, tools/robolectric-jars.sh, android.yml (profile check).
 
 ## Do this next
-TRIGGER THE BUILD: mcp__github__actions_run_trigger, method run_workflow, workflow
-android.yml, ref main, inputs {"full_build": "true"}. When that run is green,
-confirm the Release is published (get_release_by_tag is enough) and then run:
-  bash tools/record-release.sh v9.8 "v9.8: Copy JSON no longer reports false success, Downloads copy age shown in Settings, API key writes debounced, 'device' wording, cache stats moved lower in Settings"
-Do NOT try to send Tj the APK - he downloads it himself from the Release page
-(CLAUDE.md, his rule of 2026-09-11), and this container cannot fetch a private
-repo's release asset bytes anyway.
+Check that Release v9.9 exists (android.yml on main). Green: `bash tools/record-release.sh v9.9 "v9.9: the whole app is compiled right after an install (speed profile), Settings shows App speed"`. Red: read the run, fix, dispatch again (never ship v9.9 twice).
 
 *(resuming? CLAUDE.md's "FIRST ACTION OF EVERY SESSION" comes before "Starting a session" — do that one first, or autosave stays off all session.)*
 

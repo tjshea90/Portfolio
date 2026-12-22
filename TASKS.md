@@ -11,7 +11,7 @@ Branch claude/speed-profile -> main. No library added. Findings of the fresh rev
 - [x] S3 Settings > App speed says whether this install runs as machine code
 - [x] S4 Measured on emulators, 12 runs each, released v9.8 with and without the profile: Android 10 cold start 1026 -> 858 ms, processor time of six swipes 445 -> 206 ms, a 25 s random walk through the app 6.6 -> 3.8 s of processor time, 90th percentile frame 134 -> 95 ms; Android 17 main-thread work of the same walk 1268 -> 469 ms. Cost: about 15 MB of storage and up to 18 MB more memory (shared file pages), the same as after a night on the charger until now
 - [x] S5 Fresh review (one reviewer): a one-minute "restart when left" was taken out again because it could end a paid Claude request; the rest were wordings and a test jar
-- [ ] S6 Ship v9.9 (code 118): tests.yml green on the branch, main fast-forwarded, android.yml full build, record-release
+- [ ] S6 Ship v9.9 (code 118): tests.yml green on the branch (run 51028134128), main fast-forwarded, android.yml full build, record-release
 
 ## Tj's request, 2026-12-16 (his words) — thorough review
 
