@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
         // Registered on the application context so it lives as long as the process does;
         // there is deliberately no unregister, because the callback IS the process.
         com.tj.portfolio.util.MemoryTrim.installProcessWide(applicationContext)
+        SpeedUp.later(this, null)   // a first install on Android 10; nothing to do once this version is compiled
         enableEdgeToEdge()
         setContent {
             // Asked once, on the first offline refresh - see SyncService.askNotifications.

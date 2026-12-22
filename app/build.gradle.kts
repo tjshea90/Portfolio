@@ -167,3 +167,9 @@ tasks.named("preBuild") { dependsOn(checkInitOrder) }
 tasks.withType<Test>().configureEach {
     systemProperty("portfolio.test.offline", "true")
 }
+
+/**
+ * SPEED PROFILE: Android turns the whole app into machine code when it is installed, instead of interpreting it until it has
+ * warmed up (see the script and tools/SpeedProfile.java). No library is added; the build fails if the profile misses anything.
+ */
+apply(from = rootProject.file("gradle/speed-profile.gradle"))
