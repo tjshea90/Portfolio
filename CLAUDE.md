@@ -273,6 +273,10 @@ Added on top of every other rule in this file; it changes and removes none of th
 
 **5. Big Java jobs** (Tj, 2026-12-20): for a large job in Java code (many files, or a big round of changes), install the Java language server (jdtls) at the start of the session, so that the jdtls-lsp plugin catches errors while editing. Small jobs skip it, because the GitHub Actions build still catches compile errors.
 
+**6. Review findings** (Tj, 2026-12-12): "Do not assume correctness". Check every finding in the code before you fix it.
+
+**A new repository** gets all of these rules in its `CLAUDE.md`, and a `HANDOFF.md`, with its first commit.
+
 ## Before your usage runs out
 
 You will usually get no warning, which is why level 2 is per-step rather than
@@ -300,6 +304,8 @@ even after history is rewritten. Keep real secrets in a local, gitignored
 ## Releasing — GitHub builds every APK, Claude writes the code
 
 Tj's rule, 2026-09-10: **GitHub makes all future APKs; Claude codes them.**
+
+**Release check first, every time (Tj, 2026-12-26; rule 3 of "Standing rules for all work" in `CLAUDE.md`):** before step 1, compare with the last released version. Nothing that worked may be broken, slower or gone, and no more battery, CPU or RAM than needed (look for battery leaks and races). Write what was tested, and what was not, into the handoff.
 
 ```bash
 # 1. bump versionCode AND versionName in app/build.gradle.kts
