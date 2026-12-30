@@ -93,4 +93,14 @@ public class SpeedUpTest {
         install(1000, 3072);
         assertTrue(SpeedUp.status(app), SpeedUp.status(app).contains("3.0 MB"));
     }
+
+    /** F24: the limit counts from the start of the command, also when it never says a word or never stops. */
+    @Test(timeout = 20_000)
+    public void aCommandThatNeverEndsIsEnded() {
+        long from = System.nanoTime();
+        assertTrue(SpeedUp.exec(300L, "sleep", "60").contains("ended after"));
+        assertTrue(SpeedUp.exec(300L, "yes").contains("ended after"));
+        assertTrue((System.nanoTime() - from) / 1_000_000L < 15_000L);
+        assertTrue(SpeedUp.exec(10_000L, "echo", "Success").startsWith("Success"));
+    }
 }

@@ -451,7 +451,7 @@ object News {
         return sb.toString()
     }
 
-    private fun parseRss(symbol: String, xml: String, sourceLabel: String): List<NewsItem> {
+    internal fun parseRss(symbol: String, xml: String, sourceLabel: String): List<NewsItem> {
         val items = ArrayList<NewsItem>()
         try {
             val p = Xml.newPullParser()
