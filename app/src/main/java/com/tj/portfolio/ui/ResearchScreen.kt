@@ -261,8 +261,11 @@ fun ResearchScreen(
     // is covered separately - `startDayTradingLive` runs on `fgScope`, which
     // `setForeground(false)` cancels outright regardless of which tab was open.
     DisposableEffect(section) {
-        if (section == Section.DAY_TRADING) vm.startDayTradingLive()
-        onDispose { if (section == Section.DAY_TRADING) vm.stopDayTradingLive() }
+        // Kept from when it started: by the time this is disposed, `section` is the NEW tab, so the
+        // stop never ran and the 30-second loop went on (F17).
+        val live = section == Section.DAY_TRADING
+        if (live) vm.startDayTradingLive()
+        onDispose { if (live) vm.stopDayTradingLive() }
     }
 
     // The tuning card's counts arrive with every stats publish (UI-17); a change of engine moves

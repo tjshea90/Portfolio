@@ -149,6 +149,8 @@ data class ResearchRow(
     val whyAt: Long = 0L,
     // --- trending only
     val mentions: Int = 0,
+    /** Comments, from the source that counts those and no mentions; 0 when [mentions] is known (F16). */
+    val comments: Int = 0,
     val mentionDelta: Int = 0,
     val rankDelta: Int = 0,
     val sentiment: String = "",
@@ -394,6 +396,7 @@ data class ResearchRow(
         if (why.isNotBlank()) put("why", why)
         if (whyAt > 0) put("whyAt", whyAt)
         if (mentions > 0) put("mentions", mentions)
+        if (comments > 0) put("comments", comments)
         if (mentionDelta != 0) put("mentionDelta", mentionDelta)
         if (rankDelta != 0) put("rankDelta", rankDelta)
         if (sentiment.isNotBlank()) put("sentiment", sentiment)
@@ -519,6 +522,7 @@ data class ResearchRow(
                 why = o.text("why"),
                 whyAt = o.optLong("whyAt", 0L),
                 mentions = o.optInt("mentions", 0),
+                comments = o.optInt("comments", 0),
                 mentionDelta = o.optInt("mentionDelta", 0),
                 rankDelta = o.optInt("rankDelta", 0),
                 sentiment = o.text("sentiment"),

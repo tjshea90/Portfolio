@@ -201,7 +201,8 @@ object Research {
             .filter { it.epsForward != 0.0 || it.forwardPe > 0 }
             .map { it to ResearchScore.best(it) }
             .filter { it.second.score > 0 && it.second.confidence >= 50 }
-            .sortedByDescending { it.second.score }
+            // Equal scores by ticker, or their order would change from one build to the next (F16).
+            .sortedWith(compareByDescending<Pair<ScreenRow, ResearchScore.Scored>> { it.second.score }.thenBy { it.first.symbol })
             .take(BUFFER)
             .map { (row, sc) -> toRow(row, sc, headlines) }
             .toList()
@@ -355,9 +356,16 @@ object Research {
         val missing = (EtfCore.SYMBOLS + extraSet).distinct().filter { it !in universe }
         if (missing.isNotEmpty()) {
             progress?.invoke("Adding the widely held funds Yahoo's screens leave out…")
-            val rows = runCatching {
-                EtfQuotes.funds(missing) { if (it in extraSet) EtfCore.EXTRA_LIST else EtfCore.LIST }
-            }.getOrDefault(emptyList())
+            val quoted = runCatching { EtfQuotes.raw(missing) }.getOrDefault(emptyMap())
+            val rows = quoted.mapNotNull { (sym, o) ->
+                EtfScreener.rowOf(o, if (sym in extraSet) EtfCore.EXTRA_LIST else EtfCore.LIST)
+            }
+            // Those with no quote at all, by name (F15). One that was quoted and is no ETF is no loss.
+            val unquoted = missing.filter { it.uppercase() !in quoted }
+            if (rows.isNotEmpty() && unquoted.isNotEmpty()) warnings.add(
+                "Not ranked this time: " + unquoted.take(12).joinToString(", ") +
+                    (if (unquoted.size > 12) " and ${unquoted.size - 12} more" else "") + "."
+            )
             if (rows.isEmpty()) warnings.add(
                 "The widely held funds Yahoo's screens leave out (VTI, BND, IWM, VXUS...) " +
                     "could not be quoted this time, so they are missing from this ranking."
@@ -824,7 +832,8 @@ object Research {
             if (t == null && news.isEmpty() && sym !in yahooTrending) return@mapNotNull null
             val input = ResearchScore.TrendInput(
                 symbol = sym,
-                mentions = t?.activity ?: 0,
+                mentions = t?.mentions ?: 0,
+                comments = t?.comments ?: 0,
                 mentions24hAgo = t?.mentions24hAgo ?: 0,
                 rankDelta = t?.rankDelta ?: 0,
                 sentiment = t?.sentiment.orEmpty(),
@@ -843,6 +852,7 @@ object Research {
                 score = sc.score,
                 reasons = sc.reasons,
                 mentions = input.mentions,
+                comments = if (input.mentions > 0) 0 else input.comments,
                 mentionDelta = t?.mentionDelta ?: 0,
                 rankDelta = input.rankDelta,
                 sentiment = input.sentiment,
@@ -854,7 +864,7 @@ object Research {
                 catalyst = catalystFor(q)
             )
         }
-        return rows.sortedByDescending { it.score }.take(BUFFER)
+        return rows.sortedWith(compareByDescending<ResearchRow> { it.score }.thenBy { it.symbol }).take(BUFFER)
     }
 
     // --------------------------------------------------------------------- rows
@@ -945,7 +955,7 @@ object Research {
         trending: List<ResearchRow>
     ): List<ResearchRow> {
         val trendBy = trending.associateBy { it.symbol }
-        val maxMentions = trending.maxOfOrNull { it.mentions } ?: 0
+        val maxMentions = trending.maxOfOrNull { if (it.mentions > 0) it.mentions else it.comments } ?: 0
         val maxNews = trending.maxOfOrNull { it.newsCount } ?: 0
         // WHICH SESSION THE SCREENER'S OWN NUMBERS DESCRIBE - read once for the whole pass,
         // not per row, so every line in one build agrees with every other. See the parameter's
@@ -964,6 +974,7 @@ object Research {
                     ResearchScore.TrendInput(
                         symbol = row.symbol,
                         mentions = it.mentions,
+                        comments = it.comments,
                         rankDelta = it.rankDelta,
                         sentiment = it.sentiment,
                         newsCount = it.newsCount,
@@ -992,7 +1003,11 @@ object Research {
             }
             // SORTED BY THE BLENDED SCORE (Round 72), not the raw "in play" score - see
             // [ResearchRow.dtLikelihood]'s header for what the two halves mean.
-            .sortedByDescending { (_, sc, confidence) -> ResearchScore.blendedScore(sc.score, confidence) }
+            .sortedWith(
+                compareByDescending<Triple<ScreenRow, ResearchScore.Scored, Int>> { (_, sc, confidence) ->
+                    ResearchScore.blendedScore(sc.score, confidence)
+                }.thenBy { it.first.symbol }
+            )
             .take(DAY_TRADING_BUFFER)
             .map { (row, sc, confidence) ->
                 toDayTradingRow(row, sc, confidence, trendBy[row.symbol]).copy(
@@ -1040,6 +1055,7 @@ object Research {
             score = ResearchScore.blendedScore(sc.score, confidence),
             reasons = sc.reasons,
             mentions = tr?.mentions ?: 0,
+            comments = tr?.comments ?: 0,
             newsCount = tr?.newsCount ?: 0,
             headline = tr?.headline.orEmpty(),
             headlineUrl = tr?.headlineUrl.orEmpty(),
@@ -1195,8 +1211,14 @@ object Research {
     private val consensusMemo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Consensus2?>>()
     internal const val CONSENSUS_MEMO_MS = 12L * 3_600_000L
 
+    private const val CONSENSUS_MEMO_MAX = 300
+
     /** For tests: what a lookup at [at] would have remembered. */
     internal fun rememberConsensus(symbol: String, c: Consensus2?, at: Long = System.currentTimeMillis()) {
+        if (consensusMemo.size >= CONSENSUS_MEMO_MAX) {
+            consensusMemo.entries.sortedBy { it.value.first }.take(CONSENSUS_MEMO_MAX / 4)
+                .forEach { consensusMemo.remove(it.key) }
+        }
         consensusMemo[symbol.uppercase()] = at to c
     }
 
@@ -1217,7 +1239,10 @@ object Research {
         )
         if (!r.ok) return null
         // An ANSWER is remembered, covered or not; a failed request (above) never is.
-        return parseConsensus(r.body).also { rememberConsensus(symbol, it) }
+        // A reply that cannot be read is no answer either (F15): it used to stand for twelve hours as
+        // "nobody covers it".
+        val answered = runCatching { JSONObject(r.body).has("data") }.getOrDefault(false)
+        return parseConsensus(r.body).also { if (answered) rememberConsensus(symbol, it) }
     }
 
     internal fun parseConsensus(body: String): Consensus2? {

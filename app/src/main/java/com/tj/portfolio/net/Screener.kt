@@ -107,7 +107,10 @@ object Screener {
             // company fundamentals, which none of those have.
             if (q.text("quoteType") != "EQUITY") continue
             val sym = q.text("symbol").uppercase()
-            if (sym.isBlank() || sym.contains('-') || sym.contains('^')) continue
+            // A share class is a company like any other: BRK-B, BF-B (F16). Preferred shares (-PL),
+            // warrants (-WT) and units (-UN) are quoted as EQUITY too and still stay out.
+            if (sym.isBlank() || sym.contains('^')) continue
+            if (sym.contains('-') && !SHARE_CLASS.matches(sym)) continue
             out.add(
                 ScreenRow(
                     symbol = sym,
@@ -184,4 +187,6 @@ object Screener {
         }
         return out
     }
+
+    private val SHARE_CLASS = Regex("[A-Z]+-[A-OQ-Z]")
 }

@@ -122,10 +122,22 @@ object DayTradingEval {
         return out.toByteArray()
     }
 
+    private const val MAX_BARS_BYTES = 256 * 1024
+
+    /** Real prices, the right way up (F17): an endless or upside-down bar would settle a trade. */
+    private fun sane(h: Double, l: Double, c: Double): Boolean =
+        h.isFinite() && l.isFinite() && c.isFinite() && l > 0.0 && c > 0.0 && h >= l
+
     /** TOTAL - an unreadable blob is an empty list (the caller then fetches again). */
     fun decodeBars(blob: ByteArray?): List<IntradayBar> = runCatching {
         if (blob == null || blob.isEmpty()) return@runCatching emptyList()
-        val text = java.util.zip.InflaterInputStream(blob.inputStream()).use { it.readBytes() }.toString(Charsets.UTF_8)
+        val text = java.util.zip.InflaterInputStream(blob.inputStream()).use {
+            // A day is about 20 KB; a damaged blob must not unpack into all of memory (F17).
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (out.size() < MAX_BARS_BYTES) { val n = it.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+            out.toByteArray()
+        }.toString(Charsets.UTF_8)
         text.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
             val f = line.split(',')
             if (f.size != 5) return@mapNotNull null
@@ -133,6 +145,7 @@ object DayTradingEval {
             val h = f[2].toDoubleOrNull() ?: return@mapNotNull null
             val l = f[3].toDoubleOrNull() ?: return@mapNotNull null
             val c = f[4].toDoubleOrNull() ?: return@mapNotNull null
+            if (!sane(h, l, c)) return@mapNotNull null
             IntradayBar(t, h, l, c, f[1].toDoubleOrNull() ?: Double.NaN)
         }.toList()
     }.getOrDefault(emptyList())
@@ -196,7 +209,7 @@ object DayTradingEval {
             // NEVER READ A GAP AS ZERO - same rule every other parser in this app follows. A
             // fabricated 0.0 here would read as "price crashed to zero", which would fire
             // every stop-loss check unconditionally.
-            if (h.isNaN() || l.isNaN() || c.isNaN() || h <= 0.0 || l <= 0.0 || c <= 0.0) continue
+            if (!sane(h, l, c)) continue
             val t = ts.optLong(i, 0L)
             if (t <= 0L) continue
             // An open outside the bar's own range is a bad value, not a gap - dropped, not used.
@@ -215,6 +228,7 @@ object DayTradingEval {
         val m = tradingDay.substring(4, 6).toIntOrNull() ?: return null
         val d = tradingDay.substring(6, 8).toIntOrNull() ?: return null
         return runCatching {
+            java.time.LocalDate.of(y, m, d)      // throws for a day that does not exist (F17)
             val et = java.util.TimeZone.getTimeZone("America/New_York")
             val open = java.util.GregorianCalendar(et)
             open.clear(); open.set(y, m - 1, d, 9, 30, 0)

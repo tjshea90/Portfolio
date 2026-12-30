@@ -245,8 +245,14 @@ object ResearchScore {
         val sentimentScore: Double = 0.0,
         val newsCount: Int = 0,
         val onYahooTrending: Boolean = false,
-        val changePct: Double = 0.0
-    )
+        val changePct: Double = 0.0,
+        /** What the other source counts. Used as the volume only when there are no [mentions] (F16). */
+        val comments: Int = 0
+    ) {
+        val volume: Int get() = if (mentions > 0) mentions else comments
+        val volumeLine: String
+            get() = "$volume r/wallstreetbets ${if (mentions > 0) "mentions" else "comments"} today"
+    }
 
     /**
      * The blend TJ asked for: what r/wallstreetbets is posting about AND what the news is
@@ -268,9 +274,9 @@ object ResearchScore {
         var s = 0.0
 
         // --- social volume (0-45)
-        if (t.mentions > 0 && maxMentions > 0) {
-            s += ramp(t.mentions.toDouble(), 0.0, maxMentions.toDouble(), 45.0)
-            why.add("${t.mentions} r/wallstreetbets mentions today")
+        if (t.volume > 0 && maxMentions > 0) {
+            s += ramp(t.volume.toDouble(), 0.0, maxMentions.toDouble(), 45.0)
+            why.add(t.volumeLine)
         }
 
         // --- social momentum (0-15): today against yesterday, as a ratio
@@ -308,7 +314,7 @@ object ResearchScore {
         }
 
         // Confidence here is about how many independent sources saw it at all.
-        val sources = listOf(t.mentions > 0, t.newsCount > 0, t.onYahooTrending).count { it }
+        val sources = listOf(t.volume > 0, t.newsCount > 0, t.onYahooTrending).count { it }
         return Scored(s.coerceIn(0.0, 100.0).toInt(), why, confidence(sources, 3))
     }
 
@@ -421,9 +427,9 @@ object ResearchScore {
         if (t != null) {
             have++
             var chat = 0.0
-            if (t.mentions > 0 && maxMentions > 0) {
-                chat += ramp(t.mentions.toDouble(), 0.0, maxMentions.toDouble(), p["score.mentionPoints"])
-                why.add("${t.mentions} r/wallstreetbets mentions today")
+            if (t.volume > 0 && maxMentions > 0) {
+                chat += ramp(t.volume.toDouble(), 0.0, maxMentions.toDouble(), p["score.mentionPoints"])
+                why.add(t.volumeLine)
             }
             if (t.newsCount > 0 && maxNews > 0) {
                 chat += ramp(t.newsCount.toDouble(), 0.0, maxNews.toDouble(), p["score.newsPoints"])
@@ -756,7 +762,13 @@ object ResearchScore {
         /** Minutes since the opening bell while the session is live; -1 = not known. */
         minutesSinceOpen: Int = -1,
         /** The row's blended score, for [DayTradingParams.minScoreForPlan]; -1 = not known. */
-        score: Int = -1
+        score: Int = -1,
+        /**
+         * The minute the session this plan is FOR ends, live or not (D-7): 16:00 was assumed outside
+         * the session, so a pre-market plan on a half day said 15:50. From the caller, as
+         * [minutesLeft] is (F17).
+         */
+        closeMinute: Int
     ): Pair<TradePlan?, String> {
         if (price <= 0.0) return null to "No live price yet."
         val vol = when {
@@ -860,7 +872,7 @@ object ResearchScore {
                 val next = overhead.filter { it.price >= price }.minByOrNull { it.price }
                 setup = SETUP_BREAKOUT
                 entry = (next?.price ?: price) + buffer
-                entryLevel = next?.name ?: "the current session high"
+                entryLevel = next?.name ?: "just above the current price"
             }
         }
         if (entry <= 0.0) return null to "No valid entry level found."
@@ -1011,9 +1023,7 @@ object ResearchScore {
             target = target,
             exit = exitPlan(
                 target, minutesLeft, live,
-                // The session this plan is FOR, live or not (D-7): 16:00 was assumed outside the
-                // session, so a pre-market plan on a half day said 15:50.
-                closeMinute = MarketClock.planCloseMinute(System.currentTimeMillis()),
+                closeMinute = closeMinute,
                 p = p
             ),
             tooLateToStart = tooLate,
@@ -1049,7 +1059,8 @@ object ResearchScore {
         minutesLeft: Int = 0,
         middayLull: Boolean = false,
         earningsToday: Boolean = false
-    ): TradePlan? = planInternal(price, tech, minutesLeft, middayLull, earningsToday).first
+    ): TradePlan? = planInternal(price, tech, minutesLeft, middayLull, earningsToday,
+        closeMinute = MarketClock.planCloseMinute(System.currentTimeMillis())).first
 
     /**
      * The reason half of [planInternal] - meaningful only when [tradePlan] with the same
@@ -1063,7 +1074,8 @@ object ResearchScore {
         minutesLeft: Int = 0,
         middayLull: Boolean = false,
         earningsToday: Boolean = false
-    ): String = planInternal(price, tech, minutesLeft, middayLull, earningsToday).second
+    ): String = planInternal(price, tech, minutesLeft, middayLull, earningsToday,
+        closeMinute = MarketClock.planCloseMinute(System.currentTimeMillis())).second
 
     /** Flatten by 15:50 ET rather than 16:00 - see [exitPlan]. */
     internal const val FLATTEN_BEFORE_CLOSE_MINUTES = 10
@@ -1994,7 +2006,9 @@ object ResearchScore {
         if (datedTarget != null && price > 0.0) {
             have++
             val up = (datedTarget.target - price) / price * 100.0
-            s += (ramp(up, -30.0, 30.0, 25.0) - 12.5) * datedTarget.currency
+            s += (ramp(up, -30.0, 30.0, 25.0) - 12.5) *
+                // The targets' own age: a new vote says nothing about a target set months ago (F16).
+                maxOf(RatingRecency.MIN_PANEL_CURRENCY, RatingRecency.weight(datedTarget.targetAgeDays.toDouble()))
             why.add(
                 (if (up >= 0)
                     "Analyst target ${Fmt.price(datedTarget.target)} - ${pct(up)} above today"

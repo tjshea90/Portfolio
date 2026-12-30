@@ -507,7 +507,7 @@ private fun TrendingRow(t: Trending, owned: Boolean, onClick: () -> Unit) {
                 }
             }
             val activityText = buildString {
-                if (t.activity > 0) append(t.activity).append(" mentions")
+                if (t.activity > 0) append(t.activity).append(if (t.mentions > 0) " mentions" else " comments")
                 if (t.mentionDelta != 0) {
                     if (isNotEmpty()) append("  ")
                     append("(")

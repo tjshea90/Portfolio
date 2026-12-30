@@ -408,6 +408,14 @@ data class Fundamentals(
         MetricCatalog.group(group).filter { values.containsKey(it.key) }
 
     companion object {
+        /** [base]'s votes stay as they are; only a price target it lacks is taken from [fill] (F15). */
+        private fun consensusOf(base: Consensus?, fill: Consensus?): Consensus? = when {
+            base == null -> fill
+            fill == null || base.hasTarget || !fill.hasTarget -> base
+            else -> base.copy(targetMean = fill.targetMean, targetHigh = fill.targetHigh,
+                targetLow = fill.targetLow, targetMedian = fill.targetMedian)
+        }
+
         /**
          * Merge a lower-priority answer UNDERNEATH this one.
          *
@@ -429,7 +437,7 @@ data class Fundamentals(
                 symbol = base.symbol.ifBlank { fill.symbol },
                 values = values,
                 texts = texts,
-                consensus = base.consensus ?: fill.consensus,
+                consensus = consensusOf(base.consensus, fill.consensus),
                 ratings = ratings,
                 trend = base.trend.ifEmpty { fill.trend },
                 estimates = base.estimates.ifEmpty { fill.estimates },

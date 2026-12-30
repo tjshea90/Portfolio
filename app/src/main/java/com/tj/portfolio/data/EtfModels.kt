@@ -97,6 +97,8 @@ data class EtfRow(
         get() {
             if (bid <= 0.0 || ask <= 0.0 || ask < bid) return -1.0
             val mid = (bid + ask) / 2.0
+            // A quote far from the price is not this fund's market right now (F15).
+            if (price > 0.0 && kotlin.math.abs(mid - price) > price * 0.05) return -1.0
             val s = (ask - bid) / mid * 100.0
             return if (s.isFinite() && s <= 5.0) s else -1.0
         }

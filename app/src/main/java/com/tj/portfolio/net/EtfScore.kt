@@ -127,20 +127,17 @@ object EtfScore {
             "tips", "securities", "debt", "yield"
         )
         val words = n.trim().split(WHITESPACE)
-        var sawShort = false
-        var everyShortIsDuration = true
         for (i in words.indices) {
             val w = words[i]
             if (w != "short" && w != "ultrashort") continue
-            sawShort = true
             val next = words.getOrNull(i + 1)
-            if (next == null || next !in duration) everyShortIsDuration = false
+            if (next == null || next !in duration) return true
         }
-        if (sawShort) return !everyShortIsDuration
 
         // ---- 4. "ULTRA" ON ITS OWN is ProShares' 2x prefix ("Ultra QQQ", "Ultra S&P500").
-        // Reached only when the short-duration test above did not already clear the name.
-        return n.contains(" ultra ")
+        // Every one is looked at, whatever "short" meant above (F15): "Ultra VIX Short-Term Futures"
+        // is a 1.5x fund that passed as a bond fund. "Ultra Short-Term Bond" is the one exception.
+        return words.indices.any { words[it] == "ultra" && words.getOrNull(it + 1) != "short" }
     }
 
     /**

@@ -204,6 +204,7 @@ thinner trade is still worth it."""
                     put("appScore", r.score)
                     if (r.reasons.isNotEmpty()) put("appReasons", JSONArray(r.reasons))
                     if (r.mentions > 0) put("wsbMentions", r.mentions)
+                    if (r.comments > 0) put("wsbComments", r.comments)
                     if (r.newsCount > 0) put("headlinesToday", r.newsCount)
                     if (r.headline.isNotBlank()) put("topHeadline", r.headline)
                     if (r.catalyst.isNotBlank()) put("nextEvent", r.catalyst)

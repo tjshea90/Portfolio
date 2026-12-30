@@ -149,6 +149,7 @@ $bundle
                     put("appScore", r.score)
                     if (r.reasons.isNotEmpty()) put("appReasons", JSONArray(r.reasons))
                     if (r.mentions > 0) put("wsbMentions", r.mentions)
+                    if (r.comments > 0) put("wsbComments", r.comments)
                     if (r.mentionDelta != 0) put("wsbMentionChange24h", r.mentionDelta)
                     if (r.newsCount > 0) put("headlinesToday", r.newsCount)
                     if (r.headline.isNotBlank()) put("topHeadline", r.headline)

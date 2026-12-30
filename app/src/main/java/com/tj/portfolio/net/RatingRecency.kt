@@ -108,6 +108,8 @@ object RatingRecency {
      */
     fun weight(ageDays: Double): Double {
         if (ageDays.isNaN()) return 0.0
+        // More than two days ahead is a wrong date, not a time zone (F16).
+        if (ageDays < -2.0) return 0.0
         if (ageDays <= FULL_WEIGHT_DAYS) return 1.0
         if (ageDays >= CUTOFF_DAYS) return 0.0
         val decayed = 2.0.pow(-(ageDays - FULL_WEIGHT_DAYS) / HALF_LIFE_DAYS)
@@ -329,7 +331,8 @@ object RatingRecency {
                 other.sell == now.sell && other.strongSell == now.strongSell
         var months = 0
         for (p in listOf("-1m", "-2m", "-3m")) {
-            val prior = byPeriod[p] ?: return months
+            // No last month to compare with is "unknown", not "it changed this month" (F16).
+            val prior = byPeriod[p] ?: return if (months == 0) -1 else months
             if (!same(prior)) return months
             months++
         }

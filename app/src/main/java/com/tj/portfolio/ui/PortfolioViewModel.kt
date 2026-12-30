@@ -1145,7 +1145,8 @@ internal fun dropUnusableClaudeLevels(
     else r.copy(
         entryPrice = 0.0, stopPrice = 0.0, targetPrice = 0.0,
         setup = "", trigger = "", planByClaude = false, planPrice = 0.0, planAt = 0L,
-        planWait = "", planLevel = "", planEngine = "", planCapped = false
+        planWait = "", planLevel = "", planEngine = "", planCapped = false,
+        planNote = "", planExit = ""      // the note and exit of a plan that is gone (F17)
     )
 }
 
@@ -5802,7 +5803,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             sb.append("(retail attention, not a fundamental signal):\n")
             trend.forEach {
                 sb.append("  - ").append(it.symbol).append(": rank #").append(it.rank)
-                if (it.activity > 0) sb.append(", ").append(it.activity).append(" mentions")
+                if (it.activity > 0) sb.append(", ").append(it.activity).append(if (it.mentions > 0) " mentions" else " comments")
                 if (it.sentiment.isNotBlank()) sb.append(", ").append(it.sentiment)
                 sb.append('\n')
             }

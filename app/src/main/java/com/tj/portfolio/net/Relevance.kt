@@ -88,9 +88,9 @@ object Relevance {
             .filter { it.isNotBlank() && it.lowercase() !in LEGAL_SUFFIXES }
 
     /** Word-boundary match that does not treat a dot as a boundary, so "MOG.A" != "A". */
-    private fun containsToken(hay: String, token: String, ignoreCase: Boolean): Int {
+    private fun containsToken(hay: String, token: String, ignoreCase: Boolean, start: Int = 0): Int {
         if (token.isEmpty()) return -1
-        var from = 0
+        var from = start
         while (from <= hay.length - token.length) {
             val i = hay.indexOf(token, from, ignoreCase)
             if (i < 0) return -1
@@ -206,8 +206,12 @@ object Relevance {
         // 2. leading distinctive word, capitalised, not ordinary English
         val lead = s.lead
         if (lead != null) {
-            val at = containsToken(hay, lead, ignoreCase = true)
-            if (at >= 0 && hay[at].isUpperCase()) return true
+            // Every place it stands, not only the first (F16): "the target ... Target Corp".
+            var at = containsToken(hay, lead, ignoreCase = true)
+            while (at >= 0) {
+                if (hay[at].isUpperCase()) return true
+                at = containsToken(hay, lead, ignoreCase = true, start = at + 1)
+            }
         }
 
         // 3. the ticker in upper case
@@ -216,7 +220,13 @@ object Relevance {
         }
         // A one-letter ticker is only meaningful next to an explicit ticker marker.
         for (mark in s.oneLetterMarks) {
-            if (hay.contains(mark)) return true
+            // ":F" must not be the start of ":FIVE" (F16).
+            var at = hay.indexOf(mark)
+            while (at >= 0) {
+                val next = hay.getOrNull(at + mark.length)
+                if (!mark.last().isLetterOrDigit() || next == null || !next.isLetterOrDigit()) return true
+                at = hay.indexOf(mark, at + 1)
+            }
         }
         return false
     }

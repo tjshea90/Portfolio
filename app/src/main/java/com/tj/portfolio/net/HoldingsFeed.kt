@@ -57,6 +57,8 @@ object HoldingsFeed {
     suspend fun holdings(symbol: String): FundHoldings? {
         val sym = symbol.uppercase()
         val res = FundamentalsFeed.quoteSummary(sym, MODULES, MODULES_MINIMAL) ?: return null
+        // None of the parts asked for: not an answer, so it must not be kept as "holds nothing" (F15).
+        if (MODULES.split(',').none { res.optJSONObject(it) != null }) return null
         return runCatching { parse(sym, res) }.getOrNull()
     }
 
@@ -158,7 +160,8 @@ object HoldingsFeed {
             returnsAsOf = trailing.asOf,
             // Asked for, whether or not it answered - so a fund Morningstar has no record for
             // is not re-requested on every use. See [FundHoldings.performanceChecked].
-            performanceChecked = true
+            // The reduced request ([MODULES_MINIMAL]) does not ask, and carries neither part (F15).
+            performanceChecked = res.has("fundPerformance") || res.has("fundProfile")
         )
     }
 
