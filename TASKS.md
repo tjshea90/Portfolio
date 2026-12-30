@@ -5,51 +5,51 @@
 Tj's wishes: audit top to bottom; faster and lighter; better screens; **especially the Public tab: display, sorting, intuitive charts**. Strict rule: check each claim in the code first, build unless wrong / already done / harmful. Order: F1-F8, F38-F42, rest of A, B, C, E.
 Work branch claude/aihub-portfolio-review-5akiao -> main. Status of every item with its reason: audits/2026-12-30/STATUS.md. Not tested on a device; Public parts not tested against the real account.
 
-- [ ] F1
-- [ ] F2
-- [ ] F3
-- [ ] F4
-- [ ] F5
-- [ ] F6
-- [ ] F7
-- [ ] F8
-- [ ] F9
-- [ ] F10
-- [ ] F11
-- [ ] F12
-- [ ] F13
-- [ ] F14
-- [ ] F15
-- [ ] F16
-- [ ] F17
-- [ ] F18
-- [ ] F19
-- [ ] F20
-- [ ] F21
-- [ ] F22
-- [ ] F23
-- [ ] F24
-- [ ] F25
-- [ ] F26
-- [ ] F27
-- [ ] F28
-- [ ] F29
-- [ ] F30
-- [ ] F31
-- [ ] F32
-- [ ] F33
-- [ ] F34
-- [ ] F35
-- [ ] F36
-- [ ] F37
-- [ ] F38
-- [ ] F39
-- [ ] F40
-- [ ] F41
-- [ ] F42
-- [ ] F43
-- [ ] F44
-- [ ] F45
+- [x] F1
+- [x] F2
+- [x] F3
+- [x] F4
+- [x] F5
+- [x] F6
+- [x] F7
+- [x] F8
+- [x] F9
+- [x] F10
+- [x] F11
+- [x] F12
+- [x] F13
+- [x] F14
+- [x] F15
+- [x] F16
+- [x] F17
+- [x] F18
+- [x] F19
+- [x] F20
+- [x] F21
+- [x] F22
+- [x] F23
+- [x] F24
+- [x] F25
+- [x] F26
+- [x] F27
+- [x] F28
+- [x] F29
+- [x] F30
+- [x] F31
+- [x] F32
+- [x] F33
+- [x] F34
+- [x] F35
+- [x] F36
+- [x] F37
+- [x] F38
+- [x] F39
+- [x] F40
+- [x] F41
+- [x] F42
+- [x] F43
+- [x] F44
+- [x] F45
 - [ ] Release v10.0 (bump 119, ship.sh, android.yml on main, record-release)
 
 ## Tj's request, 2026-12-22 (his words) — speed profile (all his apps)

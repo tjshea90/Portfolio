@@ -46,9 +46,9 @@ Every claim was checked in the code first. None was skipped. Nothing here was ru
 | F40 | BUILT | f5f39197 | Size, Today, Total, Over time |
 | F41 | BUILT | f5f39197 | remembers broker and place, refreshes on return |
 | F42 | BUILT | f5f39197 | "In your Public account" on the stock page |
-| F43 | BUILT | @HELPER | unused code removed; PublicState.loaded kept, because the stock page reads it |
+| F43 | BUILT | @HELPER | `txnsFor` and a spare value in Insider removed, one accession pattern, preview library only in debug builds. Kept: PublicState.loaded (the stock page reads it) and Keys.WATCH_SORT (a merge test uses it). `ago()` had already gone with F39 |
 | F44 | BUILT | 57d9b94e | helper scripts report failed copies and commits |
-| F45 | BUILT | @HELPER | TabletSizeUiTest |
+| F45 | BUILT | @HELPER | `TabletSizeUiTest`: stock row, summary, Public, Settings with seven-figure amounts; nothing cut off |
 
 The commit is the checkpoint that closes the work; the autosave commits before it hold the steps.
 
