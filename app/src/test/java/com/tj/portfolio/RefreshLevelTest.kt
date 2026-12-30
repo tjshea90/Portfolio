@@ -290,8 +290,10 @@ class RefreshLevelViewModelTest {
         quiet(vm)
         assertTrue(vm.stockRefreshing.value.isEmpty())
         // ...and it can be run again afterwards.
-        vm.refreshStock("NVDA", ChartRange.D1)
-        assertEquals("a later pull starts a fresh refresh", setOf("NVDA"), vm.stockRefreshing.value)
+        whileAnswersWait {
+            vm.refreshStock("NVDA", ChartRange.D1)
+            assertEquals("a later pull starts a fresh refresh", setOf("NVDA"), vm.stockRefreshing.value)
+        }
         quiet(vm)
     }
 }
