@@ -34,7 +34,7 @@ import com.tj.portfolio.domain.PortfolioTotals
 import com.tj.portfolio.domain.Position
 import com.tj.portfolio.domain.PublicChart
 import com.tj.portfolio.domain.PublicPrefs
-import com.tj.portfolio.ui.PlMode
+import com.tj.portfolio.data.PlMode
 import com.tj.portfolio.ui.PortfolioTheme
 import com.tj.portfolio.ui.PortfolioViewModel
 import com.tj.portfolio.ui.PublicHoldingsContent
