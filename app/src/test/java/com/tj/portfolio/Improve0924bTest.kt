@@ -406,4 +406,50 @@ class Improve0924bTest {
             assertEquals(listOf("query1"), seen.filter { "/v7/" in it }.map { it.substringAfter("//").substringBefore('.') })
         } finally { crumbF.set(auth, crumb0); atF.set(auth, at0) }
     }
+
+    // ------------------------------------------------------------ 2026-12-30: F9 and F10
+
+    @Test fun `a share of ten files queues what it can and counts the rest`() {
+        while (true) { val i = ShareInbox.next(app) ?: break; ShareInbox.done(i) }
+        val uris = ArrayList((0 until 10).map {
+            when (it) {
+                4 -> PromptShare.stage(app, "claude-advice-prompt.md", "our prompt")!!     // refused
+                5 -> foreignUri("x".repeat(500), "big.md")                                    // over the limit
+                else -> foreignUri("answer $it", "f$it.md")
+            }
+        })
+        val multi = Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        val q = ShareInbox.queueAll(app, multi, maxChars = 100)
+        assertEquals(10, q.total)
+        assertEquals(8, q.taken)
+        val got = ArrayList<String>()
+        while (true) { val i = ShareInbox.next(app) ?: break; got += i.text; ShareInbox.done(i) }
+        assertEquals(listOf(0, 1, 2, 3, 6, 7, 8, 9).map { "answer $it" }, got)
+    }
+
+    @Test fun `an answer without its wrapper is a research answer`() {
+        assertEquals(SharedAnswer.Kind.RESEARCH, SharedAnswer.classify("""{"trending":[{"symbol":"AAPL","why":"x"}]}"""))
+        assertEquals(SharedAnswer.Kind.CLAUDE, SharedAnswer.classify("""{"trending":"nothing today"}"""))
+    }
+
+    @Test fun `the scan of one text is made once and never confused with another's`() {
+        val a = "a {\"advice\":{\"summary\":\"one\"}}"
+        val b = "b {\"advice\":{\"summary\":\"two\"}}"
+        assertTrue(com.tj.portfolio.net.ClaudeBridge.scan(a) === com.tj.portfolio.net.ClaudeBridge.scan(a))
+        assertEquals("two", com.tj.portfolio.net.ClaudeBridge.findObject(b)!!.getJSONObject("advice").getString("summary"))
+        assertEquals("one", com.tj.portfolio.net.ClaudeBridge.findObject(a)!!.getJSONObject("advice").getString("summary"))
+    }
+
+    @Test fun `a plan dated next month, or on no day at all, is not today's`() {
+        val now = java.time.ZonedDateTime.of(2026, 9, 23, 11, 0, 0, 0, java.time.ZoneId.of("America/New_York")).toInstant().toEpochMilli()
+        fun ok(s: String) = com.tj.portfolio.net.DayTradingBridge.answerIsCurrent(s, now)
+        assertTrue(ok("2026-09-23")); assertTrue(ok("2026-09-24")); assertTrue(ok(""))
+        listOf("2026-10-23", "2026-09-25", "2026-13-45", "2026-09-22").forEach { assertEquals(it, false, ok(it)) }
+    }
+
+    @Test fun `a tuning answer with too many changes is refused`() {
+        val c = (0..100).joinToString(",") { """{"param":"p$it","to":1}""" }
+        val p = com.tj.portfolio.net.EngineTuning.parse("""{"dayTradingEngine":{"changes":[$c]}}""")
+        assertTrue(p.error!!, p.error!!.contains("101 changes"))
+    }
 }
