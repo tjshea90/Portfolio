@@ -3,7 +3,7 @@
 ## READ FIRST: the tablet these apps run on, `TABLET_SPEC.md`
 
 **Before any audit, review, code change or build, open [`TABLET_SPEC.md`](TABLET_SPEC.md): all of it before an audit or a release, otherwise section 1 and every section your work touches.** Optimize for exactly this hardware and Android version, and judge findings against it. Put this in the brief of every worker and subagent.
-The Moto G 2026 on Android 16 stays the main device (`BRIEF.md`); this tablet is the second one the app must run well on. Where the two differ, branch on `SDK_INT` or the window size and keep the phone as it is.
+**This tablet is the app's main device (Tj, 2026-12-30): design, optimize, measure and test for it first.** The Moto G 2026 on Android 16 is the second device and must keep working: where the two differ, branch on `SDK_INT` or the window size.
 
 The limits that break apps most often (the file has the rest, with evidence):
 - Alps 711, MediaTek MT8168B: 4 slow Cortex-A53 cores on one shared clock, 2 GB RAM, **32-bit only** (`armeabi-v7a`).
@@ -20,7 +20,7 @@ Where an older hardware note in this repository differs, `TABLET_SPEC.md` wins, 
 **Before any work: read every standing rule in this file first** ("Standing rules for all work" below and all the others; Tj, 2026-12-26).
 
 Tj's personal Android stock/ETF portfolio tracker (Kotlin + Jetpack Compose,
-package `com.tj.portfolio`), sideloaded on his phone. Worked on across Claude
+package `com.tj.portfolio`), sideloaded on his tablet (the main device) and phone. Worked on across Claude
 Code sessions — a new session may pick this up on a different device, a
 different account, or simply after a previous session's usage ran out
 mid-task. Everything below exists to make that handoff lossless.

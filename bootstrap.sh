@@ -80,10 +80,11 @@ cat <<'SHORT'
   concurrent Gradle builds, Maven 429s) are in BRIEF.md — read it before
   fighting a build failure that isn't a code problem.
 - Checkpoint constantly:  bash tools/ckpt.sh "did" "next"   (fast, no gate)
+- MAIN DEVICE (Tj 2026-12-30): the tablet in TABLET_SPEC.md (Android 10 Go, 32-bit, 2 GB). Read it before any audit, change or build.
 - Ship at real versions:  bash ship.sh "note"   (tests + signed APK + push)
 - Write new requests into TASKS.md, in Tj's own words, before writing any code.
 - SETUP RULE (Tj 2026-10-10, CLAUDE.md "Standing setup rules"): at session start take stock of
-  plugins/skills/connectors (ListSkills/ListPlugins/ListConnectors) and use any that improve Android 16
+  plugins/skills/connectors (ListSkills/ListPlugins/ListConnectors) and use any that improve Android
   app building, UI/theming, code accuracy or Claude-usage efficiency; on conflict pick the best one.
   Assume you can be cut off any moment: ckpt after every step so a cold session resumes losslessly.
 SHORT

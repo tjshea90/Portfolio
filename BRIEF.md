@@ -1,7 +1,10 @@
 # Portfolio — standing rules and build traps
 
 Native Android app (Kotlin + Jetpack Compose) — Tj's personal stock/ETF
-portfolio tracker, sideloaded on a Moto G 2026 running Android 16 (API 36).
+portfolio tracker, sideloaded.
+**Main device (Tj, 2026-12-30): the Alps 711 tablet, Android 10 Go (API 29), 32-bit, 2 GB: `TABLET_SPEC.md`.**
+This is the platform pinned here in place of the general "Target: Android 16" rule in `CLAUDE.md`. Second
+device, which must keep working: a Moto G 2026 on Android 16 (API 36). `compileSdk`/`targetSdk` stay 36.
 Package `com.tj.portfolio`. Ships as a signed release APK, not to the Play
 Store.
 

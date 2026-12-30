@@ -1891,3 +1891,4 @@ Nothing pending — await Tj's next request.
 
 ## Tablet specs (owner, 2026-12-30)
 - [x] TABSPEC "include the attached comprehensive tablet specs ... Claude and other agents reading these repos should be able to see these specs immediately before any audits of the code or any builds" and "Replace old specs in any repo with these specs". DONE: `TABLET_SPEC.md`, the block at the top of `CLAUDE.md`, pointers in `AGENTS.md` and `HANDOFF.md`, old spec text replaced. Documents only, no app code, no release.
+- [x] TABSPEC2 "in Portfolio the tablet should be the main device" (Tj, 2026-12-30). DONE: `BRIEF.md`, `CLAUDE.md`, `AGENTS.md`, `HANDOFF.md`, `bootstrap.sh`. Documents only.
