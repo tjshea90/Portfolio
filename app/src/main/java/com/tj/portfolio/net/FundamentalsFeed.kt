@@ -188,18 +188,21 @@ object FundamentalsFeed {
     internal suspend fun quoteSummary(
         symbol: String,
         modules: String,
-        fallbackModules: String? = null
-    ): JSONObject? = yahoo(symbol, modules, fallbackModules)
+        fallbackModules: String? = null,
+        /** Called when the answer came from [fallbackModules], so it lacks what only the full set asks. */
+        onReduced: () -> Unit = {}
+    ): JSONObject? = yahoo(symbol, modules, fallbackModules, onReduced)
 
     private suspend fun yahoo(
         symbol: String,
         modules: String,
-        fallbackModules: String? = null
+        fallbackModules: String? = null,
+        onReduced: () -> Unit = {}
     ): JSONObject? {
         val first = yahooFetch(symbol, modules)
         if (first.result != null) return first.result
         if (fallbackModules != null && first.moduleRejected) {
-            return yahooFetch(symbol, fallbackModules).result
+            return yahooFetch(symbol, fallbackModules).result?.also { onReduced() }
         }
         return null
     }

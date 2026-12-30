@@ -56,13 +56,15 @@ object HoldingsFeed {
 
     suspend fun holdings(symbol: String): FundHoldings? {
         val sym = symbol.uppercase()
-        val res = FundamentalsFeed.quoteSummary(sym, MODULES, MODULES_MINIMAL) ?: return null
+        var full = true
+        val res = FundamentalsFeed.quoteSummary(sym, MODULES, MODULES_MINIMAL) { full = false } ?: return null
         // None of the parts asked for: not an answer, so it must not be kept as "holds nothing" (F15).
         if (MODULES.split(',').none { res.optJSONObject(it) != null }) return null
-        return runCatching { parse(sym, res) }.getOrNull()
+        return runCatching { parse(sym, res, full) }.getOrNull()
     }
 
-    internal fun parse(symbol: String, res: JSONObject): FundHoldings {
+    /** [full]: false when only [MODULES_MINIMAL] was asked, which does not ask for the returns (F15). */
+    internal fun parse(symbol: String, res: JSONObject, full: Boolean = true): FundHoldings {
         val qt = res.optJSONObject("quoteType")
         val quoteType = qt?.text("quoteType").orEmpty().uppercase()
         val top = res.optJSONObject("topHoldings")
@@ -160,8 +162,7 @@ object HoldingsFeed {
             returnsAsOf = trailing.asOf,
             // Asked for, whether or not it answered - so a fund Morningstar has no record for
             // is not re-requested on every use. See [FundHoldings.performanceChecked].
-            // The reduced request ([MODULES_MINIMAL]) does not ask, and carries neither part (F15).
-            performanceChecked = res.has("fundPerformance") || res.has("fundProfile")
+            performanceChecked = full
         )
     }
 
