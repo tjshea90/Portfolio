@@ -288,7 +288,7 @@ object Fmt {
     }
 
     private val NUMBER = Regex("""(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?""")
-    private val UNIT_WORD = Regex("""(?i)^us(?=\$)|\s*\b(usd|shares|share|sh)\.?$""")
+    private val UNIT_WORD = Regex("""(?i)^us(?=\$)|\s*(usd|shares|share|sh)\.?$""")
 
     /**
      * A number written by a person or a model, or null when the text is not one (2026-12-30, F7).

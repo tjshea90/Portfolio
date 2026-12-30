@@ -68,13 +68,11 @@ class PublicUiTest {
     ))
 
     private var prefs by mutableStateOf(PublicPrefs())
-    private var root: android.view.View? = null
     private val opened = ArrayList<String>()
 
     private fun show(st: PublicState, now: Long = at + 60_000L) = rule.setContent {
         PortfolioTheme(dark = false) {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.2f)) {
-                root = androidx.compose.ui.platform.LocalView.current
                 PublicHoldingsContent(st, prefs, now, { prefs = it }, { opened += "refresh" }, { opened += it }, { androidx.compose.material3.Text("LINE") })
             }
         }
@@ -187,20 +185,6 @@ class PublicUiTest {
                 assertFalse("$t is cut off", out[0].isLineEllipsized(0))
             }
         }
-    }
-
-    @Test fun shot() {
-        fun save(name: String) = java.io.File("/tmp/claude-0/s/311901109713/scratchpad/$name.png").outputStream().use {
-            val b = android.graphics.Bitmap.createBitmap(root!!.width, root!!.height, android.graphics.Bitmap.Config.ARGB_8888)
-            rule.runOnUiThread { root!!.draw(android.graphics.Canvas(b)) }
-            b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
-        val s = PublicSnapshot(at, listOf(
-            acct("1", 150.0, List(11) { pos("S%02d".format(it), 100.0 + it * it * 40, (it - 5) * 3.1, 200.0 + it * 300) }),
-            acct("2", 20.0, listOf(pos("S03", 1_234_5.89, -345.67, 10_000.0, name = "Berkshire Hathaway Incorporated Class B Common Stock"), pos("BTC", 300.0, 0.0, 100.0, "CRYPTO")))))
-        show(ready(s))
-        save("size")
-        prefs = prefs.copy(chart = PublicChart.TODAY); rule.waitForIdle(); save("today")
-        scrollTo("BTC"); save("rows")
     }
 
     @Test fun everyChartDrawsForOneEightAndThirtyHoldings() {

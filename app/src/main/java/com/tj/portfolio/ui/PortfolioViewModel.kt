@@ -10760,6 +10760,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     db.lastImport()
                 }
+                _publicPrefs.value = withContext(Dispatchers.IO) { readPublicPrefs() }
                 recompute()
                 // A restored backup can carry a tuned engine and its history (2026-09-24c) - read under
                 // the engine lock, so an Apply in flight cannot write over it (audit R2T-7).
