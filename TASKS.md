@@ -50,7 +50,7 @@ Work branch claude/aihub-portfolio-review-5akiao -> main. Status of every item w
 - [x] F43
 - [x] F44
 - [x] F45
-- [ ] Release v10.0 (bump 119, ship.sh, android.yml on main, record-release)
+- [x] Release v10.0 (code 119): 1860 tests green, run 52846910188 green, https://github.com/tjshea90/Portfolio/releases/tag/v10.0
 
 ## Tj's request, 2026-12-22 (his words) — speed profile (all his apps)
 

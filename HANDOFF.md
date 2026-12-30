@@ -10,6 +10,10 @@ touched), "Do this next", what is uncommitted, and the last ten checkpoints. Ope
 - **Done:** the AI Hub work order of 12-30 (F1-F45), built for v10.0 (code 119). The order is
   `audits/2026-12-30/WORK_ORDER.md`; what became of each item, with its commit, is `audits/2026-12-30/STATUS.md`.
 - **Release state / next:** `CHECKPOINT.md` "Do this next", `BUILDLOG.md` and the open boxes in `TASKS.md`.
+- **Release check of v10.0:** released from `main` at 7f1573ab, run 52846910188 green. Tested: the full suite (1860), a release
+  compile, screen tests at the tablet's size and text size, a read-through of the view model's changes. The gate caught one
+  regression before release (a fund with no Morningstar record would have been asked for again on every use), fixed. A test
+  race that v9.9 has too (`RefreshLevelViewModelTest`) was made steady, with every assertion kept.
 - **Not tested on a device:** everything in v10.0 was checked by the unit and Robolectric screen tests and by reading;
   no emulator or tablet run by hand, no measured speed gain, no before/after picture of the chart lines (F36).
 - **Not tested against the real Public account:** the whole Public view (F6, F33, F34, F38-F42). Position types and the
