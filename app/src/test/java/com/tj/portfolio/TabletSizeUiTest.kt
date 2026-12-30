@@ -132,7 +132,7 @@ class TabletSizeUiTest {
             }
         }
         rule.onNodeWithText("Show the detailed numbers").performScrollTo().performClick()
-        assertNoFigureCut("$12,345,678.90", "-$1,234,567.89", "+1,234.56%", "Your broker will show +$1,234,567.89")
+        assertNoFigureCut("$12,345,678.90", "-$1,234,567.89", "+1234.56%", "Your broker will show +$1,234,567.89")
     }
 
     @Test fun thePublicScreenWithSevenFigures() {
@@ -156,7 +156,7 @@ class TabletSizeUiTest {
 
     @Test fun settingsWithSevenFigures() {
         Db(app).let { db ->
-            db.set(Keys.USE_CASH_OVERRIDE, "true")
+            db.setB(Keys.USE_CASH_OVERRIDE, true)
             db.set(Keys.CASH_OVERRIDE, "1234567.89")
             db.insertTxn(Txn(type = TxnType.BUY, symbol = "BRKB", quantity = 1.0, price = 100.0,
                 amount = -1_234_667.89, fees = 1_234_567.89, date = 1_781_722_800_000L))
