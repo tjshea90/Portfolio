@@ -3,6 +3,7 @@ package com.tj.portfolio.net
 import android.util.Xml
 import com.tj.portfolio.data.NewsItem
 import com.tj.portfolio.util.Fmt
+import com.tj.portfolio.util.text
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -417,14 +418,14 @@ object News {
             val arr = JSONArray(r.body)
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val t = o.optString("headline")
+                val t = o.text("headline")
                 if (t.isBlank()) null else NewsItem(
                     symbol = symbol.uppercase(),
                     title = t,
-                    url = o.optString("url"),
-                    source = o.optString("source", "Finnhub"),
+                    url = o.text("url"),
+                    source = o.text("source", "Finnhub"),
                     published = o.optLong("datetime", 0L) * 1000L,
-                    summary = o.optString("summary")
+                    summary = o.text("summary")
                 )
             }
         } catch (e: Exception) { emptyList() }

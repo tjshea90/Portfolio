@@ -3,6 +3,7 @@ package com.tj.portfolio.net
 import com.tj.portfolio.data.FundHolding
 import com.tj.portfolio.data.FundHoldings
 import com.tj.portfolio.data.SectorWeight
+import com.tj.portfolio.util.text
 import com.tj.portfolio.util.yahooNum
 import org.json.JSONObject
 
@@ -61,7 +62,7 @@ object HoldingsFeed {
 
     internal fun parse(symbol: String, res: JSONObject): FundHoldings {
         val qt = res.optJSONObject("quoteType")
-        val quoteType = qt?.optString("quoteType").orEmpty().uppercase()
+        val quoteType = qt?.text("quoteType").orEmpty().uppercase()
         val top = res.optJSONObject("topHoldings")
         val profile = res.optJSONObject("fundProfile")
         val trailing = trailing(res.optJSONObject("fundPerformance"))
@@ -75,8 +76,8 @@ object HoldingsFeed {
                 // leg the free feed does not describe well enough to draw. Neither belongs
                 // on a page whose whole point is "what fraction of the fund is this".
                 if (w <= 0.0) continue
-                val sym = o.optString("symbol").uppercase()
-                val name = o.optString("holdingName")
+                val sym = o.text("symbol").uppercase()
+                val name = o.text("holdingName")
                 if (sym.isBlank() && name.isBlank()) continue
                 holdings.add(FundHolding(sym, name, w))
             }
@@ -136,8 +137,8 @@ object HoldingsFeed {
             quoteType = quoteType,
             holdings = holdings.sortedByDescending { it.weight },
             sectors = sectors.sortedByDescending { it.weight },
-            category = profile?.optString("categoryName").orEmpty(),
-            family = profile?.optString("family").orEmpty(),
+            category = profile?.text("categoryName").orEmpty(),
+            family = profile?.text("family").orEmpty(),
             expenseRatio = num(
                 profile?.optJSONObject("feesExpensesInvestment"),
                 "annualReportExpenseRatio"
@@ -177,7 +178,7 @@ object HoldingsFeed {
         fun pct(key: String): Double? =
             (num(mkt, key) ?: num(nav, key))?.times(100.0)?.takeIf { it.isFinite() && it > -100.0 && it < 100.0 }
         fun asOf(o: JSONObject?): String? = when (val a = o?.opt("asOfDate")) {
-            is JSONObject -> a.optString("fmt").takeIf { it.isNotBlank() && it != "null" }
+            is JSONObject -> a.text("fmt").takeIf { it.isNotBlank() && it != "null" }
                 ?: a.optLong("raw", 0L).takeIf { it > 0L }?.let { day(it) }
             is Number -> a.toLong().takeIf { it > 0L }?.let { day(it) }
             else -> null

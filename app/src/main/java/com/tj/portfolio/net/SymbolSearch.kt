@@ -1,5 +1,6 @@
 package com.tj.portfolio.net
 
+import com.tj.portfolio.util.text
 import org.json.JSONObject
 
 data class SearchHit(
@@ -86,15 +87,15 @@ object SymbolSearch {
             val out = ArrayList<SearchHit>()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val sym = o.optString("symbol").uppercase()
+                val sym = o.text("symbol").uppercase()
                 if (sym.isBlank()) continue
-                val type = o.optString("quoteType").uppercase()
+                val type = o.text("quoteType").uppercase()
                 if (type !in setOf("EQUITY", "ETF", "MUTUALFUND", "CRYPTOCURRENCY")) continue
                 out.add(
                     SearchHit(
                         symbol = sym,
-                        name = o.optString("shortname").ifBlank { o.optString("longname") },
-                        exchange = o.optString("exchDisp").ifBlank { o.optString("exchange") },
+                        name = o.text("shortname").ifBlank { o.text("longname") },
+                        exchange = o.text("exchDisp").ifBlank { o.text("exchange") },
                         type = type
                     )
                 )
@@ -114,9 +115,9 @@ object SymbolSearch {
             val out = ArrayList<SearchHit>()
             for (i in 0 until minOf(arr.length(), 12)) {
                 val o = arr.optJSONObject(i) ?: continue
-                val sym = o.optString("displaySymbol").ifBlank { o.optString("symbol") }.uppercase()
+                val sym = o.text("displaySymbol").ifBlank { o.text("symbol") }.uppercase()
                 if (sym.isBlank() || sym.contains(".")) continue
-                out.add(SearchHit(sym, o.optString("description"), "", o.optString("type").uppercase()))
+                out.add(SearchHit(sym, o.text("description"), "", o.text("type").uppercase()))
             }
             out
         } catch (e: Exception) { emptyList() }

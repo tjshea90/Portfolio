@@ -1,5 +1,6 @@
 package com.tj.portfolio.net
 
+import com.tj.portfolio.util.text
 import com.tj.portfolio.util.yahooNum
 import org.json.JSONObject
 import java.time.Instant
@@ -180,12 +181,12 @@ object EarningsFeed {
         val out = ArrayList<Report>()
         for (i in 0 until rows.length()) {
             val o = rows.optJSONObject(i) ?: continue
-            val day = runCatching { LocalDate.parse(o.optString("dateReported").trim(), fmt) }.getOrNull() ?: continue
+            val day = runCatching { LocalDate.parse(o.text("dateReported").trim(), fmt) }.getOrNull() ?: continue
             val actual = num(o, "eps") ?: continue
             val est = num(o, "consensusForecast") ?: 0.0
             val ms = day.atTime(12, 0).atZone(ET).toInstant().toEpochMilli()
             val surprise = if (est != 0.0) (actual - est) / kotlin.math.abs(est) * 100.0 else 0.0
-            out.add(Report(ms, o.optString("fiscalQtrEnd", ""), actual, est, surprise, reaction(ts, closes, ms), nowMs))
+            out.add(Report(ms, o.text("fiscalQtrEnd"), actual, est, surprise, reaction(ts, closes, ms), nowMs))
         }
         return out.sortedByDescending { it.dateMs }
     }
@@ -204,7 +205,7 @@ object EarningsFeed {
             val est = o.yahooNum("epsEstimate") ?: 0.0
             val ms = secs * 1000
             val surprise = if (est != 0.0) (actual - est) / kotlin.math.abs(est) * 100.0 else 0.0
-            out.add(Report(ms, o.optString("quarter", ""), actual, est, surprise, reaction(ts, closes, ms), nowMs))
+            out.add(Report(ms, o.text("quarter"), actual, est, surprise, reaction(ts, closes, ms), nowMs))
         }
         return out.sortedByDescending { it.dateMs }
     }
@@ -238,7 +239,7 @@ object EarningsFeed {
         val a = org.json.JSONArray(s ?: return null)
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
-            Report(o.getLong("d"), o.optString("q"), o.getDouble("a"), o.getDouble("e"), o.getDouble("s"),
+            Report(o.getLong("d"), o.text("q"), o.getDouble("a"), o.getDouble("e"), o.getDouble("s"),
                 if (o.has("r")) o.getDouble("r") else null, o.optLong("f"))
         }
     }.getOrNull()

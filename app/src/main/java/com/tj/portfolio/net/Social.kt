@@ -1,6 +1,7 @@
 package com.tj.portfolio.net
 
 import com.tj.portfolio.data.Trending
+import com.tj.portfolio.util.text
 import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
@@ -108,14 +109,14 @@ object Social {
         val out = ArrayList<Trending>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val sym = o.optString("ticker").uppercase()
+            val sym = o.text("ticker").uppercase()
             if (sym.isBlank()) continue
             out.add(
                 Trending(
                     symbol = sym,
                     rank = i + 1,
                     comments = o.optInt("no_of_comments", 0),
-                    sentiment = o.optString("sentiment"),
+                    sentiment = o.text("sentiment"),
                     sentimentScore = o.optDouble("sentiment_score", 0.0),
                     // the AGGREGATOR, not the subreddit - the UI has to be able to say which
                     // of the two answered, because only this one carries sentiment
@@ -137,7 +138,7 @@ object Social {
         val out = ArrayList<Trending>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val sym = o.optString("ticker").uppercase()
+            val sym = o.text("ticker").uppercase()
             if (sym.isBlank()) continue
             out.add(
                 Trending(

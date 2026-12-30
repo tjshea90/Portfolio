@@ -5,6 +5,7 @@ import com.tj.portfolio.data.StockRating
 import com.tj.portfolio.data.Txn
 import com.tj.portfolio.data.TxnType
 import com.tj.portfolio.util.Fmt
+import com.tj.portfolio.util.text
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -413,7 +414,7 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
 
         // findObject already discards template blocks, so reaching here with nothing left
         // while the file clearly IS a prompt file means the user picked the wrong file.
-        val notes = obj.optString("notes")
+        val notes = obj.text("notes")
         val demoBlock = isLegacyDemoBlock(obj.toString())
         var advice: Advice? = null
         val adviceObj = obj.optJSONObject("advice")
@@ -421,31 +422,31 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
         if (adviceObj != null && (adviceObj.has("summary") || adviceObj.has("stocks"))) {
             val actions = ArrayList<String>()
             val aa = adviceObj.optJSONArray("actions") ?: JSONArray()
-            for (i in 0 until aa.length()) scrub(aa.optString(i)).takeIf { it.isNotBlank() }?.let { actions.add(it) }
+            for (i in 0 until aa.length()) scrub(aa.text(i)).takeIf { it.isNotBlank() }?.let { actions.add(it) }
             val stocks = ArrayList<StockRating>()
             val sa = adviceObj.optJSONArray("stocks") ?: JSONArray()
             for (i in 0 until sa.length()) {
                 val s = sa.optJSONObject(i) ?: continue
-                val sym = s.optString("symbol").uppercase()
+                val sym = s.text("symbol").uppercase()
                 if (sym.isBlank()) continue
                 stocks.add(
                     StockRating(
                         symbol = sym,
                         rating = s.optInt("rating", 0).coerceIn(0, 10),
-                        action = s.optString("action"),
-                        reasoning = scrub(s.optString("reasoning")),
-                        target = scrub(s.optString("target"))
+                        action = s.text("action"),
+                        reasoning = scrub(s.text("reasoning")),
+                        target = scrub(s.text("target"))
                     )
                 )
             }
             val built = Advice(
-                summary = scrub(adviceObj.optString("summary")),
+                summary = scrub(adviceObj.text("summary")),
                 actions = actions,
                 stocks = stocks,
-                risks = scrub(adviceObj.optString("risks")),
+                risks = scrub(adviceObj.text("risks")),
                 // THE ANSWER'S OWN DATE when it has one (S-4): a review shared again from an
                 // old chat must not read "Generated just now".
-                generated = answeredAt(obj.optString("asOf"), System.currentTimeMillis())
+                generated = answeredAt(obj.text("asOf"), System.currentTimeMillis())
                     ?: System.currentTimeMillis()
             )
             // Everything scrubbed away means the block was the template after all.
@@ -459,11 +460,11 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
         val ta = obj.optJSONArray("transactions") ?: JSONArray()
         for (i in 0 until ta.length()) {
             val o = ta.optJSONObject(i) ?: continue
-            val type = o.optString("type").uppercase()
+            val type = o.text("type").uppercase()
             // IMPORTABLE, not ALL - an imported reply may never carry a SPLIT. See its note.
             if (type !in TxnType.IMPORTABLE) continue
             // An account-level cash row never carries a ticker - see [TxnType.ACCOUNT_LEVEL].
-            val sym = o.optString("symbol").takeIf { it.isNotBlank() && it != "null" }?.uppercase()
+            val sym = o.text("symbol").takeIf { it.isNotBlank() && it != "null" }?.uppercase()
                 ?.takeUnless { type in TxnType.ACCOUNT_LEVEL }
             // Lenient and unsigned, exactly as the API path reads them - see [Claude.importNumber].
             val qty = Claude.importNumber(o, "quantity")
@@ -477,7 +478,7 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
             // twice. Same helper the transaction editor and the API path use.
             if (px <= 0.0 && qty > 0 && amt > 0) px = Txn.unitPriceFromTotal(type, qty, amt, fees)
             if (amt <= 0.0 && qty > 0 && px > 0) amt = qty * px
-            val dateStr = o.optString("date")
+            val dateStr = o.text("date")
             // A row from the prompt's worked example is not something the user owns.
             if (isExampleRow(sym, dateStr) || demoBlock) continue
             // A BUY or SELL with no share count moves cash but creates no position, so the
@@ -490,7 +491,7 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
             // not a missing one - estimating it as "today" threw the history away.
             val parsedDate = Fmt.parseDate(dateStr) ?: epochDate(o.opt("date"))
             val date = parsedDate ?: Fmt.todayMs()
-            val note = o.optString("note").ifBlank { null }
+            val note = o.text("note").ifBlank { null }
             txns.add(
                 Txn(
                     type = type, symbol = sym, quantity = qty, price = px,

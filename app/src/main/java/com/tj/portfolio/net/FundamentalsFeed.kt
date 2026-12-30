@@ -7,6 +7,7 @@ import com.tj.portfolio.data.EarningsResult
 import com.tj.portfolio.data.Fundamentals
 
 import com.tj.portfolio.data.RatingTrend
+import com.tj.portfolio.util.text
 import com.tj.portfolio.util.yahooNum
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -285,7 +286,7 @@ object FundamentalsFeed {
         val v = o.opt(key)
         return when (v) {
             is String -> v
-            is JSONObject -> v.optString("fmt")
+            is JSONObject -> v.text("fmt")
             is Number -> v.toString()
             else -> ""
         }
@@ -463,7 +464,7 @@ object FundamentalsFeed {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val t = RatingTrend(
-                period = o.optString("period"),
+                period = o.text("period"),
                 strongBuy = o.optInt("strongBuy", 0),
                 buy = o.optInt("buy", 0),
                 hold = o.optInt("hold", 0),
@@ -480,19 +481,19 @@ object FundamentalsFeed {
         val out = ArrayList<AnalystRating>(minOf(arr.length(), MAX_RATINGS))
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val firm = o.optString("firm").trim()
+            val firm = o.text("firm").trim()
             if (firm.isEmpty()) continue
             val secs = o.optLong("epochGradeDate", 0L)
             out.add(
                 AnalystRating(
                     firm = firm,
                     date = if (secs > 0) secs * 1000L else 0L,
-                    action = AnalystRating.actionOf(o.optString("action")),
-                    toGrade = o.optString("toGrade").trim(),
-                    fromGrade = o.optString("fromGrade").trim(),
+                    action = AnalystRating.actionOf(o.text("action")),
+                    toGrade = o.text("toGrade").trim(),
+                    fromGrade = o.text("fromGrade").trim(),
                     target = o.optDouble("currentPriceTarget", 0.0).let { if (it.isFinite()) it else 0.0 },
                     priorTarget = o.optDouble("priorPriceTarget", 0.0).let { if (it.isFinite()) it else 0.0 },
-                    targetAction = o.optString("priceTargetAction").trim(),
+                    targetAction = o.text("priceTargetAction").trim(),
                     source = SRC_YAHOO
                 )
             )
@@ -518,8 +519,8 @@ object FundamentalsFeed {
             val eps = o.optJSONObject("earningsEstimate")
             val rev = o.optJSONObject("revenueEstimate")
             val e = EarningsEstimate(
-                period = o.optString("period"),
-                endDate = o.optString("endDate"),
+                period = o.text("period"),
+                endDate = o.text("endDate"),
                 epsAvg = num(eps, "avg") ?: 0.0,
                 epsLow = num(eps, "low") ?: 0.0,
                 epsHigh = num(eps, "high") ?: 0.0,
@@ -542,7 +543,7 @@ object FundamentalsFeed {
             val actual = num(o, "epsActual") ?: continue
             out.add(
                 EarningsResult(
-                    quarter = o.optString("quarter").ifBlank { str(o, "quarter") },
+                    quarter = str(o, "quarter"),
                     date = (date(o, "quarter") ?: 0.0).toLong(),
                     epsEstimate = num(o, "epsEstimate") ?: 0.0,
                     epsActual = actual,
@@ -603,7 +604,7 @@ object FundamentalsFeed {
     ) {
         val d = JSONObject(body).optJSONObject("data")?.optJSONObject("summaryData") ?: return
         fun field(k: String): String {
-            val s = d.optJSONObject(k)?.optString("value").orEmpty().trim()
+            val s = d.optJSONObject(k)?.text("value").orEmpty().trim()
             return if (s.isBlank() || s.equals("N/A", true)) "" else s
         }
         loose(field("MarketCap"))?.let { v["marketCap"] = it }

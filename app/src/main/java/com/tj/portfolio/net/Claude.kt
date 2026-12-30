@@ -5,6 +5,7 @@ import com.tj.portfolio.data.StockRating
 import com.tj.portfolio.data.Txn
 import com.tj.portfolio.data.TxnType
 import com.tj.portfolio.util.Fmt
+import com.tj.portfolio.util.text
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,7 +60,7 @@ object Claude {
         if (!r.ok) return emptyList()
         return try {
             val arr = JSONObject(r.body).optJSONArray("data") ?: return emptyList()
-            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("id") }
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.text("id") }
                 .filter { it.isNotBlank() }
         } catch (e: Exception) { emptyList() }
     }
@@ -228,11 +229,11 @@ say so in notes. Numbers must not contain commas or currency symbols."""
         val arr = obj.optJSONArray("transactions") ?: JSONArray()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val type = o.optString("type").uppercase()
+            val type = o.text("type").uppercase()
             // IMPORTABLE, not ALL - a model reply may never carry a SPLIT. See its note.
             if (type !in TxnType.IMPORTABLE) continue
             // An account-level cash row never carries a ticker - see [TxnType.ACCOUNT_LEVEL].
-            val sym = o.optString("symbol").takeIf { it.isNotBlank() && it != "null" }?.uppercase()
+            val sym = o.text("symbol").takeIf { it.isNotBlank() && it != "null" }?.uppercase()
                 ?.takeUnless { type in TxnType.ACCOUNT_LEVEL }
             // LENIENT AND UNSIGNED - see [importNumber].
             val qty = importNumber(o, "quantity")
@@ -246,7 +247,7 @@ say so in notes. Numbers must not contain commas or currency symbols."""
             // otherwise cashEffect subtracts it a second time. See Txn.unitPriceFromTotal.
             if (px <= 0.0 && qty > 0 && amt > 0) px = Txn.unitPriceFromTotal(type, qty, amt, fees)
             if (amt <= 0.0 && qty > 0 && px > 0) amt = qty * px
-            val dateStr = o.optString("date")
+            val dateStr = o.text("date")
             // Same guard as the offline bridge: a row still carrying the prompt's own
             // placeholder ticker or date is the example being echoed, not a real trade.
             if (ClaudeBridge.isExampleRow(sym, dateStr)) continue
@@ -263,7 +264,7 @@ say so in notes. Numbers must not contain commas or currency symbols."""
             // what routes a re-import through the date-independent duplicate check.
             val parsedDate = Fmt.parseDate(dateStr) ?: ClaudeBridge.epochDate(o.opt("date"))   // epoch numbers are real dates (as in the file import)
             val date = parsedDate ?: Fmt.todayMs()
-            val note = o.optString("note").ifBlank { null }
+            val note = o.text("note").ifBlank { null }
             out.add(
                 Txn(
                     type = type, symbol = sym, quantity = qty, price = px,
@@ -275,7 +276,7 @@ say so in notes. Numbers must not contain commas or currency symbols."""
                 )
             )
         }
-        return ExtractResult(out, appendUnusable(obj.optString("notes"), unusable), null, text)
+        return ExtractResult(out, appendUnusable(obj.text("notes"), unusable), null, text)
     }
 
     /**
@@ -532,7 +533,7 @@ Include one entry in "stocks" for every symbol in the portfolio with shares > 0.
         val actions = ArrayList<String>()
         obj.optJSONArray("actions")?.let { a ->
             for (i in 0 until a.length())
-                ClaudeBridge.scrub(a.optString(i)).takeIf { it.isNotBlank() }?.let { actions.add(it) }
+                ClaudeBridge.scrub(a.text(i)).takeIf { it.isNotBlank() }?.let { actions.add(it) }
         }
         val stocks = ArrayList<StockRating>()
         obj.optJSONArray("stocks")?.let { a ->
@@ -540,17 +541,17 @@ Include one entry in "stocks" for every symbol in the portfolio with shares > 0.
                 val o = a.optJSONObject(i) ?: continue
                 stocks.add(
                     StockRating(
-                        symbol = o.optString("symbol").uppercase(),
+                        symbol = o.text("symbol").uppercase(),
                         rating = o.optInt("rating", 0).coerceIn(0, 10),
-                        action = o.optString("action").uppercase(),
-                        reasoning = ClaudeBridge.scrub(o.optString("reasoning")),
-                        target = ClaudeBridge.scrub(o.optString("target"))
+                        action = o.text("action").uppercase(),
+                        reasoning = ClaudeBridge.scrub(o.text("reasoning")),
+                        target = ClaudeBridge.scrub(o.text("target"))
                     )
                 )
             }
         }
-        val summary = ClaudeBridge.scrub(obj.optString("summary"))
-        val risks = ClaudeBridge.scrub(obj.optString("risks"))
+        val summary = ClaudeBridge.scrub(obj.text("summary"))
+        val risks = ClaudeBridge.scrub(obj.text("risks"))
         if (summary.isBlank() && risks.isBlank() && actions.isEmpty() &&
             stocks.all { it.reasoning.isBlank() }
         ) return Advice(
@@ -573,7 +574,7 @@ Include one entry in "stocks" for every symbol in the portfolio with shares > 0.
     private fun apiError(code: Int, body: String): String {
         if (code == -1) return "Network error: $body"
         val msg = try {
-            JSONObject(body).optJSONObject("error")?.optString("message") ?: body.take(300)
+            JSONObject(body).optJSONObject("error")?.text("message") ?: body.take(300)
         } catch (e: Exception) { body.take(300) }
         return when (code) {
             401 -> "Invalid API key (401). Check the key in Settings."
@@ -587,7 +588,7 @@ Include one entry in "stocks" for every symbol in the portfolio with shares > 0.
     }
 
     private fun stopReason(body: String): String =
-        try { JSONObject(body).optString("stop_reason") } catch (e: Exception) { "" }
+        try { JSONObject(body).text("stop_reason") } catch (e: Exception) { "" }
 
     /** Concatenate every text block in a Messages API response. */
     private fun textOf(body: String): String {
@@ -596,7 +597,7 @@ Include one entry in "stocks" for every symbol in the portfolio with shares > 0.
             val sb = StringBuilder()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                if (o.optString("type") == "text") sb.append(o.optString("text"))
+                if (o.text("type") == "text") sb.append(o.text("text"))
             }
             sb.toString()
         } catch (e: Exception) { body }
