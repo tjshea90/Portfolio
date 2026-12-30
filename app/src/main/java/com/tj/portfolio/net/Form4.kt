@@ -337,13 +337,11 @@ object Form4 {
         if (ENTITY_WORDS.any { w -> lower.split(NON_ALPHANUMERIC).contains(w) }) return cased
         val c = cased.split(' ')
         // "SMITH JOHN III" is John Smith III: the suffix stays last (F13).
-        if (c.size > 2 && c.last().trimEnd('.').uppercase() in NAME_SUFFIXES) {
+        if (c.size > 2 && c.last().trimEnd('.').uppercase().let { it in NAME_SUFFIXES || it == "JR" || it == "SR" }) {
             return (c.subList(1, c.size - 1) + c.first() + c.last()).joinToString(" ")
         }
         return (c.drop(1) + c.first()).joinToString(" ")
     }
-
-    private val NAME_SUFFIXES = setOf("JR", "SR", "II", "III", "IV", "V")
 
     private val ENTITY_WORDS = setOf(
         "inc", "corp", "corporation", "co", "company", "llc", "lp", "llp", "plc", "ltd",
