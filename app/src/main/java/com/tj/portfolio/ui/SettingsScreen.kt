@@ -12,7 +12,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -66,16 +72,19 @@ fun SettingsScreen(vm: PortfolioViewModel) {
     val ctx = LocalContext.current
     val models by vm.models.collectAsState()
     val ui by vm.ui.collectAsState()
+    // Raised after a restore: everything below is then read again. The screen kept the values from
+    // before it, and the next edit of a field wrote the old one back over the restored one (F35).
+    val epoch by vm.restoreEpoch.collectAsState()
 
-    var claudeKey by remember { mutableStateOf(vm.claudeKey()) }
-    var finnhubKey by remember { mutableStateOf(vm.finnhubKey()) }
-    var model by remember { mutableStateOf(vm.model()) }
+    var claudeKey by remember(epoch) { mutableStateOf(vm.claudeKey()) }
+    var finnhubKey by remember(epoch) { mutableStateOf(vm.finnhubKey()) }
+    var model by remember(epoch) { mutableStateOf(vm.model()) }
     var modelMenu by remember { mutableStateOf(false) }
-    var refresh by remember { mutableStateOf(vm.refreshSecs().toString()) }
-    var webSearch by remember { mutableStateOf(vm.webSearch()) }
-    var useCash by remember { mutableStateOf(vm.useCashOverride()) }
+    var refresh by remember(epoch) { mutableStateOf(vm.refreshSecs().toString()) }
+    var webSearch by remember(epoch) { mutableStateOf(vm.webSearch()) }
+    var useCash by remember(epoch) { mutableStateOf(vm.useCashOverride()) }
     // Fmt.exact, like every other editor (U-Q3): `toString()` seeded "1.0E7" for $10M.
-    var cash by remember { mutableStateOf(if (vm.cashOverrideValue() == 0.0) "" else Fmt.exact(vm.cashOverrideValue())) }
+    var cash by remember(epoch) { mutableStateOf(if (vm.cashOverrideValue() == 0.0) "" else Fmt.exact(vm.cashOverrideValue())) }
     var showKey by remember { mutableStateOf(false) }
     var showFinnhub by remember { mutableStateOf(false) }
     // rememberSaveable below: these hold pasted/picked backup JSON that isn't written
@@ -89,19 +98,20 @@ fun SettingsScreen(vm: PortfolioViewModel) {
     // an unbounded save here was a crash with a date on it. Small texts still survive process
     // death; a large one is simply not saved (re-picking the file, or re-pasting, gets it back).
     var importText by rememberSaveable(saver = boundedText("")) { mutableStateOf("") }
+    var showStorage by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var pendingRestore by rememberSaveable(saver = boundedText<String?>(null)) { mutableStateOf<String?>(null) }
     /** The backup text waiting on the second confirmation for a destructive "Replace all". */
     var confirmReplace by rememberSaveable(saver = boundedText<String?>(null)) { mutableStateOf<String?>(null) }
-    var lastBackup by remember { mutableStateOf(vm.lastBackup()) }
-    var autoBackup by remember { mutableStateOf(vm.autoBackupOn()) }
-    var costMethod by remember { mutableStateOf(vm.costMethod()) }
-    var inAppReader by remember { mutableStateOf(vm.inAppReader()) }
-    var dtAlerts by remember { mutableStateOf(vm.dayTradingAlerts()) }
-    var blockAds by remember { mutableStateOf(vm.blockAds()) }
-    var declutter by remember { mutableStateOf(vm.declutter()) }
-    var autoReader by remember { mutableStateOf(vm.autoReader()) }
+    var lastBackup by remember(epoch) { mutableStateOf(vm.lastBackup()) }
+    var autoBackup by remember(epoch) { mutableStateOf(vm.autoBackupOn()) }
+    var costMethod by remember(epoch) { mutableStateOf(vm.costMethod()) }
+    var inAppReader by remember(epoch) { mutableStateOf(vm.inAppReader()) }
+    var dtAlerts by remember(epoch) { mutableStateOf(vm.dayTradingAlerts()) }
+    var blockAds by remember(epoch) { mutableStateOf(vm.blockAds()) }
+    var declutter by remember(epoch) { mutableStateOf(vm.declutter()) }
+    var autoReader by remember(epoch) { mutableStateOf(vm.autoReader()) }
     var busy by remember { mutableStateOf(false) }
     // These read the database, list files, or hash the signing certificate. Called bare in
     // composition they ran on every keystroke in the fields above; remember them and bump
@@ -149,6 +159,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
     ) {
         Text("Settings", style = MaterialTheme.typography.titleLarge)
 
+        SettingsGroup("Accounts and keys")
         SectionHeader("Claude API")
         OutlinedTextField(
             value = claudeKey,
@@ -167,11 +178,11 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         )
         // One write 400 ms after typing stops (and on leaving the tab) instead of one
         // synchronous SQLite write per keystroke on the main thread.
-        DebouncedCommit(claudeKey) { vm.setSetting(Keys.CLAUDE_KEY, it) }
+        DebouncedCommit(claudeKey, epoch) { vm.setSetting(Keys.CLAUDE_KEY, it) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
             // loadModels reads the key from the database: flush a still-pending edit first.
-            TextButton(onClick = { vm.setSetting(Keys.CLAUDE_KEY, claudeKey); vm.loadModels() }) { Text("Load models") }
+            TextButton(onClick = { vm.setSetting(Keys.CLAUDE_KEY, claudeKey); vm.loadModels { model = vm.model(); infoTick++ } }) { Text("Load models") }
         }
         Text(
             "Used for screenshot import and the Advice tab. Stored only on this device: it is " +
@@ -209,22 +220,12 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        SwitchRow(
+            "Let Claude web-search during advice",
+            "More current, costs more tokens.",
+            checked = webSearch
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Let Claude web-search during advice")
-                Text(
-                    "More current, costs more tokens.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(checked = webSearch, onCheckedChange = {
-                webSearch = it; vm.setSettingB(Keys.WEB_SEARCH, it)
-            })
+            webSearch = it; vm.setSettingB(Keys.WEB_SEARCH, it)
         }
 
         SectionHeader("Public brokerage (optional)")
@@ -247,7 +248,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             },
             modifier = Modifier.fillMaxWidth()
         )
-        DebouncedCommit(finnhubKey) { vm.setSetting(Keys.FINNHUB_KEY, it) }
+        DebouncedCommit(finnhubKey, epoch) { vm.setSetting(Keys.FINNHUB_KEY, it) }
         Text(
             "Quotes come from Yahoo Finance by default and need no key. A free Finnhub key is " +
                 "used as a fallback if Yahoo is unreachable, and delayed Stooq data as a last " +
@@ -255,6 +256,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        SettingsGroup("Prices and offline data")
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = refresh,
@@ -276,7 +278,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         // What the app is ACTUALLY doing right now. The interval below is the market-hours
         // one; outside those hours the app slows itself down, and it should say so rather
         // than leaving the user to wonder why prices are not ticking at 3am.
-        DebouncedCommit(refresh) { v ->
+        DebouncedCommit(refresh, epoch) { v ->
             vm.setSetting(Keys.REFRESH_SECS, v.ifBlank { "0" })
             rateTick++
         }
@@ -306,22 +308,95 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        SectionHeader("Day Trading")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Say when a plan's price is reached")
-                Text(
-                    "While the Day Trading list or a pick is open, a short message when a " +
-                        "stock reaches its buy price, its stop or its target - once per level " +
-                        "per day. Uses the prices the list already fetches, so no extra data.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = dtAlerts,
-                onCheckedChange = { dtAlerts = it; vm.setSettingB(Keys.DT_ALERTS, it) }
+        // ---- OFFLINE DATA (2026-10-27)
+        run {
+            val mode by vm.refreshMode.collectAsState()
+            val prog by vm.offline.progress.collectAsState()
+            LaunchedEffect(prog.lastFinishedAt) { vm.offline.refreshCacheSize() }
+            SectionHeader("Offline data")
+            Text(
+                "Pulling down to refresh saves prices, charts, dividends, earnings, news, analyst " +
+                    "notes, your watch list, research and readable copies of articles on this device " +
+                    "(about 50 MB, freshest first), so they can be read with no connection. " +
+                    "Currently stored: " + megabytes(prog.cacheBytes) + ".",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text("Refresh level")
+            RefreshLevelPicker(mode, onChange = { vm.setRefreshMode(it) })
+            Text(
+                "Full: everything above. Light: prices, charts, market indices and headlines only - " +
+                    "no full pages, no research rebuild. Prices: the lightest - only your holdings' and " +
+                    "watch list's prices and charts. Opening a stock and pulling down (or tapping " +
+                    "Refresh) always refreshes just that stock, whatever the level.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { vm.clearOfflinePages { vm.offline.refreshCacheSize() } },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Delete saved article pages") }
+        }
+        SettingsGroup("News and reading")
+        SwitchRow(
+            "Open articles inside the app",
+            "Headlines open in the app's own reader, so back returns to your list " +
+                "instead of leaving you in a browser. Turn this off to use your " +
+                "normal browser instead.",
+            checked = inAppReader
+        ) {
+            inAppReader = it
+            vm.setSettingB(Keys.IN_APP_READER, it)
+        }
+
+        // ---- what the reader does to a page once it has it
+        SwitchRow(
+            "Block ads and trackers",
+            "Drops requests to ad exchanges, trackers and pop-up vendors before " +
+                "they load, so articles open faster and use less battery. Turn it " +
+                "off if a site will not display properly.",
+            checked = blockAds
+        ) {
+            blockAds = it; vm.setSettingB(Keys.BLOCK_ADS, it)
+        }
+        SwitchRow(
+            "Clear pop-ups and overlays",
+            "Removes panels covering the article and gives the page its scroll " +
+                "back. This often makes \"sign up to continue reading\" pages " +
+                "readable - but only where the site actually sent the text. A real " +
+                "paywall keeps the rest of the article on its own server, and " +
+                "nothing here can show what was never sent.",
+            checked = declutter
+        ) {
+            declutter = it; vm.setSettingB(Keys.DECLUTTER, it)
+        }
+        SwitchRow(
+            "Always open the text-only version",
+            "Skips straight to the article text, without images, adverts or " +
+                "layout. Pages with no article are left as they are. You can also " +
+                "switch any page over from the reader's menu.",
+            checked = autoReader
+        ) {
+            autoReader = it; vm.setSettingB(Keys.AUTO_READER, it)
+        }
+        Text(
+            "Headlines come from Yahoo Finance, Nasdaq, Google News, MarketWatch and " +
+                "Investing.com, plus Finnhub if a key is set. Opening a stock pulls every " +
+                "source at once; the background feed uses the cheapest one that answers.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+
+        SettingsGroup("Day Trading")
+        SwitchRow(
+            "Say when a plan's price is reached",
+            "While the Day Trading list or a pick is open, a short message when a " +
+                "stock reaches its buy price, its stop or its target - once per level " +
+                "per day. Uses the prices the list already fetches, so no extra data.",
+            checked = dtAlerts
+        ) {
+            dtAlerts = it; vm.setSettingB(Keys.DT_ALERTS, it)
         }
         // THE ENGINE, AND THE WAYS BACK (2026-09-24c) - also here, so undo and revert are findable
         // without knowing they live under the Day Trading success card (UI-11: both, as designed).
@@ -356,115 +431,61 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             onDismiss = { engineConfirm = "" }
         )
 
-        SectionHeader("News")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Open articles inside the app")
-                Text(
-                    "Headlines open in the app's own reader, so back returns to your list " +
-                        "instead of leaving you in a browser. Turn this off to use your " +
-                        "normal browser instead.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = inAppReader,
-                onCheckedChange = {
-                    inAppReader = it
-                    vm.setSettingB(Keys.IN_APP_READER, it)
-                }
-            )
-        }
-
-        // ---- OFFLINE DATA (2026-10-27)
-        run {
-            val mode by vm.refreshMode.collectAsState()
-            val prog by vm.offline.progress.collectAsState()
-            LaunchedEffect(prog.lastFinishedAt) { vm.offline.refreshCacheSize() }
-            Text("Offline data", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                "Pulling down to refresh saves prices, charts, dividends, earnings, news, analyst " +
-                    "notes, your watch list, research and readable copies of articles on this device " +
-                    "(about 50 MB, freshest first), so they can be read with no connection. " +
-                    "Currently stored: " + megabytes(prog.cacheBytes) + ".",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text("Refresh level")
-            RefreshLevelPicker(mode, onChange = { vm.setRefreshMode(it) })
-            Text(
-                "Full: everything above. Light: prices, charts, market indices and headlines only - " +
-                    "no full pages, no research rebuild. Prices: the lightest - only your holdings' and " +
-                    "watch list's prices and charts. Opening a stock and pulling down (or tapping " +
-                    "Refresh) always refreshes just that stock, whatever the level.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedButton(
-                onClick = { vm.clearOfflinePages { vm.offline.refreshCacheSize() } },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Delete saved article pages") }
-        }
-        // ---- what the reader does to a page once it has it
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Block ads and trackers")
-                Text(
-                    "Drops requests to ad exchanges, trackers and pop-up vendors before " +
-                        "they load, so articles open faster and use less battery. Turn it " +
-                        "off if a site will not display properly.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = blockAds,
-                onCheckedChange = { blockAds = it; vm.setSettingB(Keys.BLOCK_ADS, it) }
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Clear pop-ups and overlays")
-                Text(
-                    "Removes panels covering the article and gives the page its scroll " +
-                        "back. This often makes \"sign up to continue reading\" pages " +
-                        "readable - but only where the site actually sent the text. A real " +
-                        "paywall keeps the rest of the article on its own server, and " +
-                        "nothing here can show what was never sent.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = declutter,
-                onCheckedChange = { declutter = it; vm.setSettingB(Keys.DECLUTTER, it) }
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Always open the text-only version")
-                Text(
-                    "Skips straight to the article text, without images, adverts or " +
-                        "layout. Pages with no article are left as they are. You can also " +
-                        "switch any page over from the reader's menu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = autoReader,
-                onCheckedChange = { autoReader = it; vm.setSettingB(Keys.AUTO_READER, it) }
-            )
+        SettingsGroup("Money rules")
+        SectionHeader("Cost basis method")
+        SwitchRow(
+            if (costMethod == Ledger.FIFO) "FIFO (matches your broker)" else "Average cost",
+            if (costMethod == Ledger.FIFO)
+                "Sells the oldest shares first, the way Ally reports it. Use this if you " +
+                "want the app's cost basis and per-stock gain to match your statement."
+                else
+                "Pools every share into one blended price. Simpler, but it drifts from the " +
+                "broker on any stock you sold and later bought back.",
+            checked = costMethod == Ledger.FIFO
+        ) {
+            costMethod = if (it) Ledger.FIFO else Ledger.AVERAGE
+            vm.setCostMethod(costMethod)
         }
         Text(
-            "Headlines come from Yahoo Finance, Nasdaq, Google News, MarketWatch and " +
-                "Investing.com, plus Finnhub if a key is set. Opening a stock pulls every " +
-                "source at once; the background feed uses the cheapest one that answers.",
+            "Either way your total lifetime gain is identical - the method only shifts how much " +
+                "of it counts as already realized.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = accentText,
             modifier = Modifier.padding(top = 6.dp)
         )
+
+        SectionHeader("Cash")
+        SwitchRow(
+            "Override buying power",
+            "Use this if your ledger's cash doesn't match Ally exactly.",
+            checked = useCash
+        ) {
+            useCash = it; vm.setSettingB(Keys.USE_CASH_OVERRIDE, it)
+        }
+        if (useCash) {
+            // Each commit replays the whole ledger (CASH_OVERRIDE affects the totals), so it
+            // waits for a pause in typing rather than running once per digit.
+            // Text that is not a number is not saved (F7): it used to count as $0 of cash.
+            val badCash = cash.isNotBlank() && Fmt.number(cash) == null
+            DebouncedCommit(cash, epoch) { v ->
+                if (v.isBlank()) vm.setSetting(Keys.CASH_OVERRIDE, "")
+                else Fmt.number(v)?.let { vm.setSetting(Keys.CASH_OVERRIDE, Fmt.exact(it)) }
+            }
+            OutlinedTextField(
+                value = cash,
+                onValueChange = {
+                    cash = it
+                },
+                label = { Text("Cash / buying power") },
+                isError = badCash,
+                supportingText = if (badCash) {
+                    { Text("Not a number. Still using ${Fmt.usd(vm.cashOverrideValue())}.") }
+                } else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         // ---- fees and commissions
         SectionHeader("Fees and commissions")
@@ -624,84 +645,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             }
         }
 
-        SectionHeader("Cost basis method")
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(if (costMethod == Ledger.FIFO) "FIFO (matches your broker)" else "Average cost")
-                Text(
-                    if (costMethod == Ledger.FIFO)
-                        "Sells the oldest shares first, the way Ally reports it. Use this if you " +
-                            "want the app's cost basis and per-stock gain to match your statement."
-                    else
-                        "Pools every share into one blended price. Simpler, but it drifts from the " +
-                            "broker on any stock you sold and later bought back.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = costMethod == Ledger.FIFO,
-                onCheckedChange = {
-                    costMethod = if (it) Ledger.FIFO else Ledger.AVERAGE
-                    vm.setCostMethod(costMethod)
-                }
-            )
-        }
-        Text(
-            "Either way your total lifetime gain is identical - the method only shifts how much " +
-                "of it counts as already realized.",
-            style = MaterialTheme.typography.bodySmall,
-            color = accentText,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-
-        SectionHeader("Cash")
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Override buying power")
-                Text(
-                    "Use this if your ledger's cash doesn't match Ally exactly.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(checked = useCash, onCheckedChange = {
-                useCash = it; vm.setSettingB(Keys.USE_CASH_OVERRIDE, it)
-            })
-        }
-        if (useCash) {
-            // Each commit replays the whole ledger (CASH_OVERRIDE affects the totals), so it
-            // waits for a pause in typing rather than running once per digit.
-            // Text that is not a number is not saved (F7): it used to count as $0 of cash.
-            val badCash = cash.isNotBlank() && Fmt.number(cash) == null
-            DebouncedCommit(cash) { v ->
-                if (v.isBlank()) vm.setSetting(Keys.CASH_OVERRIDE, "")
-                else Fmt.number(v)?.let { vm.setSetting(Keys.CASH_OVERRIDE, Fmt.exact(it)) }
-            }
-            OutlinedTextField(
-                value = cash,
-                onValueChange = {
-                    cash = it
-                },
-                label = { Text("Cash / buying power") },
-                isError = badCash,
-                supportingText = if (badCash) {
-                    { Text("Not a number. Still using ${Fmt.usd(vm.cashOverrideValue())}.") }
-                } else null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
+        SettingsGroup("Backup")
         SectionHeader("Backup and restore")
         Text(
             "A backup holds everything you have entered: every transaction, manual override, " +
@@ -805,27 +749,17 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        SwitchRow(
+            "Daily automatic snapshot",
+            "Kept privately inside the app, plus one always-current copy in " +
+                "Downloads/Portfolio that survives uninstalling the app. Runs " +
+                "once a day and after every import, keeping the last 14.",
+            checked = autoBackup
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Daily automatic snapshot")
-                Text(
-                    "Kept privately inside the app, plus one always-current copy in " +
-                        "Downloads/Portfolio that survives uninstalling the app. Runs " +
-                        "once a day and after every import, keeping the last 14.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(checked = autoBackup, onCheckedChange = {
-                autoBackup = it
-                vm.setAutoBackup(it)
-                lastBackup = vm.lastBackup()
-                infoTick++
-            })
+            autoBackup = it
+            vm.setAutoBackup(it)
+            lastBackup = vm.lastBackup()
+            infoTick++
         }
         if (autoBackup || autosaveAt > 0) {
             val stale = autoBackup && autosaveAt > 0 &&
@@ -869,182 +803,196 @@ fun SettingsScreen(vm: PortfolioViewModel) {
             modifier = Modifier.padding(top = 6.dp)
         )
 
-        // ---- what the app is REALLY asking of its providers
-        //
-        // Every other claim on this screen is an argument; this is the measurement. If a
-        // feed ever does start refusing, "how hard are we actually hitting them?" should be
-        // answerable on the phone rather than estimated from the source.
-        val rate = remember(infoTick, rateTick, refresh) {
-            com.tj.portfolio.net.Http.requestsLastHour()
-        }
-        // ---- the headline cache
-        val newsStats = remember(infoTick) { vm.newsCacheStats() }
-        SectionHeader("Saved headlines")
-        KeyValue("Stories kept", newsStats.first.toString())
-        KeyValue(
-            "Oldest",
-            if (newsStats.second <= 0L) "-" else Fmt.relative(newsStats.second)
-        )
-        Text(
-            "Headlines are saved on this device, so the Feed opens instantly and a refresh " +
-                "only fetches what is new instead of downloading everything again. Anything " +
-                "older than a month is deleted automatically.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(
-            onClick = { vm.clearNewsCache(); infoTick++ },
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) { Text("Clear saved headlines") }
-
-        // ---- the fundamentals cache. Same measurement principle as the request meter
-        // above: the analyst history is by far the biggest thing this app stores per
-        // symbol, so what it is actually holding should be visible on the phone rather
-        // than estimated from the source.
-        val fundStats = remember(infoTick) { vm.fundamentalsCacheStats() }
-        SectionHeader("Saved company data")
-        KeyValue("Records kept", fundStats.first.toString())
-        KeyValue(
-            "Size on disk",
-            if (fundStats.second <= 0L) "-" else Fmt.compact(fundStats.second.toDouble()) + " chars"
-        )
-        Text(
-            "The statistics, analyst ratings and earnings estimates behind each stock's " +
-                "page are saved here, so opening a stock you looked at earlier is instant " +
-                "and offline. Company numbers are refreshed every few hours and analyst " +
-                "ratings twice a day; anything untouched for a month is deleted.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        // ---- the price-chart cache (Round 58)
-        val chartStats = remember(infoTick) { vm.chartCacheStats() }
-        SectionHeader("Saved price charts")
-        KeyValue("Charts kept", chartStats.first.toString())
-        KeyValue(
-            "Newest",
-            if (chartStats.second <= 0L) "-" else Fmt.relative(chartStats.second)
-        )
-        Text(
-            "Every chart you open is kept on the device, one per stock per time range, so " +
-                "coming back to it draws instantly and switching apps never blanks it. " +
-                "Each range is refreshed on its own clock - a five-minute chart every five " +
-                "minutes, a five-year chart once a day - and pulling down on a stock always " +
-                "fetches a fresh one whatever the clock says.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(
-            onClick = { vm.clearChartCache(); infoTick++ },
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) { Text("Clear saved charts") }
-
-        // ---- the downloaded-page cache (Round 56)
-        val httpStats = remember(infoTick) { vm.httpCacheStats() }
-        SectionHeader("Saved downloads")
-        KeyValue("Pages kept", httpStats.first.toString())
-        KeyValue(
-            "Size on disk",
-            if (httpStats.second <= 0L) "-"
-            else Fmt.compact(httpStats.second.toDouble()) + " chars"
-        )
-        Text(
-            "Every feed and data file the app downloads is kept here with the tag the " +
-                "server gave it. Next time, the app sends that tag and the server usually " +
-                "answers \"nothing has changed\" with no data at all - so a page that has " +
-                "not been updated is never downloaded twice, even after the app is closed " +
-                "and reopened. Anything untouched for a month is deleted.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(
-            onClick = { vm.clearHttpCache(); infoTick++ },
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) { Text("Clear saved downloads") }
-
-        SectionHeader("Requests in the last hour")
-        if (rate.isEmpty()) {
-            Text(
-                "Nothing yet this session.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            rate.forEach { (host, n) ->
-                KeyValue(host, n.toString())
-            }
-            KeyValue("Total", com.tj.portfolio.net.Http.totalLastHour().toString())
-            Text(
-                "Counted since the app started, per provider, over a rolling hour. Pull " +
-                    "down on this screen to update the figures.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-
-        // ---- whether Android has turned this install into machine code (SpeedUp, v9.9)
-        val speedLine by produceState("Checking...", infoTick) {
-            value = withContext(Dispatchers.IO) { appSpeedLine(ctx) }
-        }
-        SectionHeader("App speed")
-        Text(
-            speedLine,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        // ---- crash log
-        //
-        // A sideloaded app has no crash reporting, so "it just closed" used to be the whole
-        // report. The stack trace is written to the app's private folder as it happens; this
-        // is how it gets read back out and sent on.
-        SectionHeader("Crash log")
-        val crashSummary = remember(infoTick) { CrashLog.latestSummary(ctx) }
-        if (crashSummary == null) {
-            Text(
-                "No crashes recorded. If the app ever closes by itself, come back here - the " +
-                    "reason will be waiting.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            StatCard {
-                Text("Last crash", fontWeight = FontWeight.Bold, color = redText)
-                Spacer(Modifier.height(4.dp))
-                Text(crashSummary, style = MaterialTheme.typography.bodySmall)
-            }
-            Row {
-                // Reading a 60KB file and writing it through MediaStore is not main-thread
-                // work just because it started in a click handler - the same rule the backup
-                // and "Copy JSON" buttons already follow. Only the clipboard write has to be
-                // on this thread, so that is all that stays here.
-                OutlinedButton(
-                    onClick = {
-                        vm.saveCrashLog { msg -> vm.toast(msg) }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Save to Downloads") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        vm.readCrashLog { text ->
-                            val cm =
-                                ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("crash log", text))
-                            vm.toast("Crash log copied")
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Copy") }
-            }
-            TextButton(onClick = { CrashLog.clear(ctx); infoTick++; vm.toast("Crash log cleared") }) {
-                Text("Clear crash log")
-            }
-        }
-
         SectionHeader("Danger zone")
         TextButton(onClick = { confirmWipe = true }) { Text("Delete all transactions", color = redText) }
+
+        // Folded, and built only when opened (F35): seven sections of counts and logs, five of them
+        // database queries, stood between the settings and the end of the page on every visit.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(min = 48.dp)
+                .clickable(role = Role.Button) { showStorage = !showStorage },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Storage and diagnostics " + if (showStorage) "\u25BE" else "\u25B8",
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
+            )
+        }
+        if (showStorage) {
+            // ---- what the app is REALLY asking of its providers
+            //
+            // Every other claim on this screen is an argument; this is the measurement. If a
+            // feed ever does start refusing, "how hard are we actually hitting them?" should be
+            // answerable on the phone rather than estimated from the source.
+            val rate = remember(infoTick, rateTick, refresh) {
+                com.tj.portfolio.net.Http.requestsLastHour()
+            }
+            // ---- the headline cache
+            val newsStats = remember(infoTick) { vm.newsCacheStats() }
+            SectionHeader("Saved headlines")
+            KeyValue("Stories kept", newsStats.first.toString())
+            KeyValue(
+                "Oldest",
+                if (newsStats.second <= 0L) "-" else Fmt.relative(newsStats.second)
+            )
+            Text(
+                "Headlines are saved on this device, so the Feed opens instantly and a refresh " +
+                    "only fetches what is new instead of downloading everything again. Anything " +
+                    "older than a month is deleted automatically.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { vm.clearNewsCache(); infoTick++ },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            ) { Text("Clear saved headlines") }
+
+            // ---- the fundamentals cache. Same measurement principle as the request meter
+            // above: the analyst history is by far the biggest thing this app stores per
+            // symbol, so what it is actually holding should be visible on the phone rather
+            // than estimated from the source.
+            val fundStats = remember(infoTick) { vm.fundamentalsCacheStats() }
+            SectionHeader("Saved company data")
+            KeyValue("Records kept", fundStats.first.toString())
+            KeyValue(
+                "Size on disk",
+                if (fundStats.second <= 0L) "-" else Fmt.compact(fundStats.second.toDouble()) + " chars"
+            )
+            Text(
+                "The statistics, analyst ratings and earnings estimates behind each stock's " +
+                    "page are saved here, so opening a stock you looked at earlier is instant " +
+                    "and offline. Company numbers are refreshed every few hours and analyst " +
+                    "ratings twice a day; anything untouched for a month is deleted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // ---- the price-chart cache (Round 58)
+            val chartStats = remember(infoTick) { vm.chartCacheStats() }
+            SectionHeader("Saved price charts")
+            KeyValue("Charts kept", chartStats.first.toString())
+            KeyValue(
+                "Newest",
+                if (chartStats.second <= 0L) "-" else Fmt.relative(chartStats.second)
+            )
+            Text(
+                "Every chart you open is kept on the device, one per stock per time range, so " +
+                    "coming back to it draws instantly and switching apps never blanks it. " +
+                    "Each range is refreshed on its own clock - a five-minute chart every five " +
+                    "minutes, a five-year chart once a day - and pulling down on a stock always " +
+                    "fetches a fresh one whatever the clock says.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { vm.clearChartCache { infoTick++ } },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            ) { Text("Clear saved charts") }
+
+            // ---- the downloaded-page cache (Round 56)
+            val httpStats = remember(infoTick) { vm.httpCacheStats() }
+            SectionHeader("Saved downloads")
+            KeyValue("Pages kept", httpStats.first.toString())
+            KeyValue(
+                "Size on disk",
+                if (httpStats.second <= 0L) "-"
+                else Fmt.compact(httpStats.second.toDouble()) + " chars"
+            )
+            Text(
+                "Every feed and data file the app downloads is kept here with the tag the " +
+                    "server gave it. Next time, the app sends that tag and the server usually " +
+                    "answers \"nothing has changed\" with no data at all - so a page that has " +
+                    "not been updated is never downloaded twice, even after the app is closed " +
+                    "and reopened. Anything untouched for a month is deleted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { vm.clearHttpCache { infoTick++ } },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            ) { Text("Clear saved downloads") }
+
+            SectionHeader("Requests in the last hour")
+            if (rate.isEmpty()) {
+                Text(
+                    "Nothing yet this session.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                rate.forEach { (host, n) ->
+                    KeyValue(host, n.toString())
+                }
+                KeyValue("Total", com.tj.portfolio.net.Http.totalLastHour().toString())
+                Text(
+                    "Counted since the app started, per provider, over a rolling hour. Pull " +
+                        "down on this screen to update the figures.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            // ---- whether Android has turned this install into machine code (SpeedUp, v9.9)
+            val speedLine by produceState("Checking...", infoTick) {
+                value = withContext(Dispatchers.IO) { appSpeedLine(ctx) }
+            }
+            SectionHeader("App speed")
+            Text(
+                speedLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // ---- crash log
+            //
+            // A sideloaded app has no crash reporting, so "it just closed" used to be the whole
+            // report. The stack trace is written to the app's private folder as it happens; this
+            // is how it gets read back out and sent on.
+            SectionHeader("Crash log")
+            val crashSummary = remember(infoTick) { CrashLog.latestSummary(ctx) }
+            if (crashSummary == null) {
+                Text(
+                    "No crashes recorded. If the app ever closes by itself, come back here - the " +
+                        "reason will be waiting.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                StatCard {
+                    Text("Last crash", fontWeight = FontWeight.Bold, color = redText)
+                    Spacer(Modifier.height(4.dp))
+                    Text(crashSummary, style = MaterialTheme.typography.bodySmall)
+                }
+                Row {
+                    // Reading a 60KB file and writing it through MediaStore is not main-thread
+                    // work just because it started in a click handler - the same rule the backup
+                    // and "Copy JSON" buttons already follow. Only the clipboard write has to be
+                    // on this thread, so that is all that stays here.
+                    OutlinedButton(
+                        onClick = {
+                            vm.saveCrashLog { msg -> vm.toast(msg) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Save to Downloads") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            vm.readCrashLog { text ->
+                                val cm =
+                                    ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("crash log", text))
+                                vm.toast("Crash log copied")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Copy") }
+                }
+                TextButton(onClick = { CrashLog.clear(ctx); infoTick++; vm.toast("Crash log cleared") }) {
+                    Text("Clear crash log")
+                }
+            }
+        }
 
         Spacer(Modifier.height(30.dp))
         Text(
@@ -1215,6 +1163,31 @@ private fun signerShort(ctx: Context): String = runCatching {
     md.take(6).joinToString(":") { String.format(java.util.Locale.US, "%02X", it) } + "..."
 }.getOrDefault("unknown")
 
+/** The title over a group of sections. */
+@Composable
+private fun SettingsGroup(title: String) = Text(
+    title,
+    style = MaterialTheme.typography.titleMedium,
+    fontWeight = FontWeight.Bold,
+    modifier = Modifier.padding(top = 22.dp).semantics { heading() }
+)
+
+/** A setting that is on or off. The whole row is the switch, not only the small knob at its end. */
+@Composable
+private fun SwitchRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+        .padding(vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title)
+        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Spacer(Modifier.width(10.dp))
+    Switch(checked = checked, onCheckedChange = null)
+}
+
 /** One line of the published fee schedule. */
 @Composable
 private fun FeeLine(item: com.tj.portfolio.domain.Fees.Item) {
@@ -1262,18 +1235,20 @@ internal fun <T : String?> boundedText(empty: T): Saver<MutableState<T>, String>
  * initial value is never re-committed (it is already what is stored).
  */
 @Composable
-private fun DebouncedCommit(value: String, commit: (String) -> Unit) {
+private fun DebouncedCommit(value: String, epoch: Int, commit: (String) -> Unit) {
     val latest by rememberUpdatedState(value)
     val commitNow by rememberUpdatedState(commit)
-    val last = remember { arrayOf(value) }
-    LaunchedEffect(value) {
+    // Another [epoch] means the value was read from the restored data: a waiting edit is dropped.
+    val last = remember(epoch) { arrayOf(value) }
+    val lastNow by rememberUpdatedState(last)
+    LaunchedEffect(value, epoch) {
         if (value == last[0]) return@LaunchedEffect
         kotlinx.coroutines.delay(400)
         last[0] = value
         commitNow(value)
     }
     DisposableEffect(Unit) {
-        onDispose { if (latest != last[0]) { last[0] = latest; commitNow(latest) } }
+        onDispose { if (latest != lastNow[0]) { lastNow[0] = latest; commitNow(latest) } }
     }
 }
 
@@ -1297,7 +1272,8 @@ private fun PublicCard(vm: PortfolioViewModel) {
     }
     OutlinedTextField(
         value = secret,
-        onValueChange = { secret = it.trim() },
+        // A test says something about the text it tested, not about this one.
+        onValueChange = { secret = it.trim(); result = null; ok = false },
         label = { Text(if (saved) "Public secret (saved - paste to replace)" else "Public API secret") },
         singleLine = true,
         visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None

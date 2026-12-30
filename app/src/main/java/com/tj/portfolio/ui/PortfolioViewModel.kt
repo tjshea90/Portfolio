@@ -2157,6 +2157,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      */
     @Volatile private var feedTriedAt = 0L
     private var trimmedOpenAt = 0L
+
+    /** Counts the restores of this run - Settings reads its values again at each one (F35). */
+    private val _restoreEpoch = MutableStateFlow(0)
+    val restoreEpoch: StateFlow<Int> = _restoreEpoch.asStateFlow()
     @Volatile private var lastTabNow = 0
     @Volatile private var feedPassAt = 0L
 
@@ -3667,13 +3671,13 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * with them, or the next `loadChart` would skip the disk read that is now the only way
      * to discover the table is empty.
      */
-    fun clearChartCache() {
+    fun clearChartCache(onDone: () -> Unit = {}) {
         _charts.value = emptyMap()
         chartDiskRead.clear()
         // The failure backoff goes with them, or a chart that had been backing off would sit
         // out its window after the user explicitly asked for a clean slate.
         chartRetry.clear()
-        viewModelScope.launch(Dispatchers.IO) { runCatching { db.clearChartCache() } }
+        viewModelScope.launch { withContext(Dispatchers.IO) { runCatching { db.clearChartCache() } }; onDone() }
     }
 
     /** Row count and total characters held by the HTTP response cache (Round 56). */
@@ -3688,9 +3692,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * `If-None-Match` the app can no longer honour a 304 for - and a 304 with nothing to
      * return is an empty feed.
      */
-    fun clearHttpCache() {
+    fun clearHttpCache(onDone: () -> Unit = {}) {
         com.tj.portfolio.net.Http.clearConditionalCache()
-        viewModelScope.launch(Dispatchers.IO) { runCatching { db.clearHttpCache() } }
+        viewModelScope.launch { withContext(Dispatchers.IO) { runCatching { db.clearHttpCache() } }; onDone() }
     }
 
     /** Empty the headline cache from Settings. The next refresh refills it. */
@@ -4452,8 +4456,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * NOT A FRESHNESS COMPROMISE. Every symbol on screen still updates at exactly the
      * interval TJ chose. What stops is fetching prices that are not being displayed.
      */
-    private fun symbolsToQuote(): List<String> =
-        VisibleScope.symbolsFor(visibleScope, _ui.value.rows, ::allTrackedSymbols)
+    private fun symbolsToQuote(scope: VisibleScope = visibleScope): List<String> =
+        VisibleScope.symbolsFor(scope, _ui.value.rows, ::allTrackedSymbols)
 
     /**
      * True when the market is shut AND the app already holds a price from after it shut.
@@ -4476,13 +4480,13 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     private fun online(): Boolean =
         com.tj.portfolio.util.Connectivity.isOnline(getApplication())
 
-    private fun pricesAreFinal(): Boolean {
+    private fun pricesAreFinal(scope: VisibleScope = visibleScope): Boolean {
         if (com.tj.portfolio.net.MarketClock.phase() != com.tj.portfolio.net.MarketClock.Phase.CLOSED) {
             return false
         }
         // Crypto, currencies and futures go on after the close (F26). They say nothing about whether
         // the rest is final; when nothing else is on screen the ordinary slow pass keeps going.
-        val wanted = symbolsToQuote().filterNot { tradesAroundTheClock(it) }
+        val wanted = symbolsToQuote(scope).filterNot { tradesAroundTheClock(it) }
         if (wanted.isEmpty()) return false
         val quotes = _quotes.value
         // Any symbol with no quote at all is a reason to poll - that is the case where the
@@ -4860,23 +4864,20 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         // quotes already held, nothing is fetched at all and the line still promised a
         // fifteen-minute tick - which is precisely the "why are prices not moving?" confusion
         // this line was written to prevent.
+        //
+        // ASKED ABOUT THE PORTFOLIO TAB (F35), because the one screen that shows this line polls
+        // nothing: read from [visibleScope] it described whichever tab was open just before.
         val phaseNow = MarketClock.label()
-        if (visibleScope == VisibleScope.None) {
-            return "$phaseNow - paused while you are on this tab. Prices resume the moment " +
-                "one is on screen."
-        }
-        if (pricesAreFinal()) {
-            return if (symbolsToQuote().any { tradesAroundTheClock(it) })
+        if (pricesAreFinal(VisibleScope.Portfolio)) {
+            return if (symbolsToQuote(VisibleScope.Portfolio).any { tradesAroundTheClock(it) })
                 "$phaseNow - prices are final for this session. Only prices that trade at night are updated."
             else "$phaseNow - prices are final for this session, so nothing is being " +
                 "requested until the next one opens."
         }
         val secs = currentQuoteIntervalSecs()
-        val every = if (secs >= 60) "${secs / 60} min" else "${secs}s"
-        val phase = MarketClock.label()
-        return if (secs == user) "$phase - updating every $every."
-        else "$phase - updating every $every instead of ${user}s to save data and " +
-            "stay well inside what the free feeds allow."
+        val every = if (secs >= 60 && secs % 60 == 0) "${secs / 60} min" else "$secs s"
+        return "$phaseNow - paused while you are in Settings. On the Portfolio tab: every $every" +
+            if (secs == user) "." else ", instead of $user s, to save data and stay well inside what the free feeds allow."
     }
 
     // `refreshAllNews()` used to live here: a full per-symbol news pass with no freshness
@@ -7692,7 +7693,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
 
 
-    fun loadModels() {
+    fun loadModels(onDone: () -> Unit = {}) {
         val key = claudeKey()
         if (key.isBlank()) { _toast.value = "Enter an API key first"; return }
         viewModelScope.launch {
@@ -7704,6 +7705,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             else {
                 _toast.value = "${list.size} models available"
                 if (db.get(Keys.CLAUDE_MODEL).isBlank()) db.set(Keys.CLAUDE_MODEL, Claude.preferredModel(list))
+                onDone()
             }
         }
     }
@@ -10829,6 +10831,11 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                     db.lastImport()
                 }
                 _publicPrefs.value = withContext(Dispatchers.IO) { readPublicPrefs() }
+                // What this class holds in memory of the settings that came with the file (F35).
+                sortMode = db.get(Keys.SORT_MODE, SORT_VALUE).ifBlank { SORT_VALUE }
+                _refreshMode.value = OfflineSync.modeFromSetting(db.get(Keys.REFRESH_MODE), db.getB(Keys.LIGHT_REFRESH, false))
+                _ui.value = _ui.value.copy(plMode = com.tj.portfolio.data.PlMode.byName(db.get(Keys.PL_MODE)))
+                _restoreEpoch.update { it + 1 }
                 recompute()
                 // A restored backup can carry a tuned engine and its history (2026-09-24c) - read under
                 // the engine lock, so an Apply in flight cannot write over it (audit R2T-7).
