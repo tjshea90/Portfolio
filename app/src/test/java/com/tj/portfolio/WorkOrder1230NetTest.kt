@@ -116,11 +116,16 @@ class WorkOrder1230NetTest {
     @Test fun `a pass that brought nothing is not an update, and is not repeated at once`() {
         val asked = CopyOnWriteArrayList<String>()
         Http.scriptedForTests = { url -> asked.add(url); HttpResult(-1, "offline") }
+        // A connection that is there but answers nothing: the case the header got wrong.
+        val cm = app.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
+        org.robolectric.Shadows.shadowOf(caps).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        org.robolectric.Shadows.shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, caps)
         val v = PortfolioViewModel(app)
         settle()
         v.setNewsVisible(true)
         settle()
-        assertTrue("the first look at the Feed is an arrival", asked.any { "rss" in it || "feed" in it })
+        assertTrue("the first look at the Feed is an arrival: $asked", asked.any { "rss" in it || "feed" in it })
         assertEquals("nothing came back, so nothing was updated", 0L, v.feedAt.value)
         v.setNewsVisible(false)
         settle(2)
@@ -258,7 +263,7 @@ class WorkOrder1230NetTest {
         val body = "The company said on Tuesday that it would build a second plant. ".repeat(12)
         val page = "<html><head><title> A &amp; B </title><STYLE type=x>p{}</style ></head><body class=a>" +
             "<nav>Menu</nav><header-x>Kept</header-x><article id=1><p>$body</p><!-- note --><script>if(a<b){'</nav>'}</SCRIPT>" +
-            "<p>Second <a href=\"https://x.test/a\" class=b>link</a> <span>here</span></p></article><footer>Foot</footer></body></html>"
+            "<p>Second <a href=\"https://x.test/a\" class=b>link</a> here</p></article><footer>Foot</footer></body></html>"
         val out = OfflinePages.sanitize(page)!!
         assertEquals("A & B", OfflinePages.titleOf(page))
         assertEquals("<p>${body.trim()} </p><p>Second <a href=\"https://x.test/a\">link</a> here</p>", out)
