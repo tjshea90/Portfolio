@@ -78,7 +78,7 @@ class DayTradingGoldenTest {
             val minutesLeft = listOf(0, 390, 200, 61, 45, 29, 12, 1)[rng.nextInt(8)]
             val lull = rng.nextInt(4) == 0
             val earn = rng.nextInt(5) == 0
-            val (plan, reason) = ResearchScore.planInternal(price, t, minutesLeft, lull, earn)
+            val (plan, reason) = ResearchScore.planInternal(price, t, minutesLeft, lull, earn, closeMinute = 960)
             val flat = Regex("""be flat by \d{1,2}:\d{2} ET""")
             out.add(
                 "P$i|" + (plan?.let {

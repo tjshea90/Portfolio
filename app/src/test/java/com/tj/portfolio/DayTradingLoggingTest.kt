@@ -75,12 +75,12 @@ class DayTradingLoggingTest {
 
     @Test fun `DA-20 with the opening-bar filter on, a plan waits for the first bar to close`() {
         val p = DEFAULTS.with(mapOf(DayTradingParams.REQUIRE_BULLISH_BAR to 1.0))
-        val early = ResearchScore.planInternal(20.0, live(or5High = 0.0), minutesLeft = 388, minutesSinceOpen = 2, p = p).first!!
+        val early = ResearchScore.planInternal(20.0, live(or5High = 0.0), minutesLeft = 388, minutesSinceOpen = 2, p = p, closeMinute = 960).first!!
         assertTrue(early.waitReason, early.waitReason.contains("first 5-minute bar"))
-        val after = ResearchScore.planInternal(20.0, live(), minutesLeft = 380, minutesSinceOpen = 10, p = p).first!!
+        val after = ResearchScore.planInternal(20.0, live(), minutesLeft = 380, minutesSinceOpen = 10, p = p, closeMinute = 960).first!!
         assertEquals("", after.waitReason)
         assertEquals("the original engine never waits", "",
-            ResearchScore.planInternal(20.0, live(or5High = 0.0), minutesLeft = 388, p = DEFAULTS).first!!.waitReason)
+            ResearchScore.planInternal(20.0, live(or5High = 0.0), minutesLeft = 388, p = DEFAULTS, closeMinute = 960).first!!.waitReason)
     }
 
     @Test fun `DA-21 a Claude plan with no price takes the first live price the app sees`() {
@@ -237,7 +237,7 @@ class DayTradingLoggingTest {
         assertTrue("the values that made it are recorded", later.getString("eh").length == 4)
         // With the filter on and no opening bar by 09:36, the plan is declined, not "waiting" all day.
         val p = DEFAULTS.with(mapOf(DayTradingParams.REQUIRE_BULLISH_BAR to 1.0))
-        val (plan, why) = ResearchScore.planInternal(20.0, live(or5High = 0.0), minutesLeft = 300, minutesSinceOpen = 90, p = p)
+        val (plan, why) = ResearchScore.planInternal(20.0, live(or5High = 0.0), minutesLeft = 300, minutesSinceOpen = 90, p = p, closeMinute = 960)
         assertEquals(null, plan)
         assertTrue(why, why.contains("No first 5-minute bar"))
     }

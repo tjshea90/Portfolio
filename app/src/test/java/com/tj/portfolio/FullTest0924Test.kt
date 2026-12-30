@@ -532,7 +532,7 @@ class FullTest0924Test {
             openingRangeHigh = 20.07, openingRangeLow = 19.9, openingRangeComplete = false,
             prevHigh = 21.5, prevClose = 19.8, vwap = 19.95, sessionHigh = 20.07, sessionLow = 19.9,
             lastPrice = 20.0)
-        val (plan, _) = com.tj.portfolio.net.ResearchScore.planInternal(20.0, tech, minutesLeft = 385)
+        val (plan, _) = com.tj.portfolio.net.ResearchScore.planInternal(20.0, tech, minutesLeft = 385, closeMinute = 960)
         if (plan != null) assertFalse("planned off a range still printing: ${plan.trigger}",
             plan.trigger.contains("opening-range"))
     }

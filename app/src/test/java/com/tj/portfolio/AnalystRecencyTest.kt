@@ -55,7 +55,9 @@ class AnalystRecencyTest {
     }
 
     @Test fun `a future-stamped rating reads as fresh rather than as undefined`() {
-        assertEquals(1.0, RatingRecency.weight(-3.0), 1e-9)
+        assertEquals(1.0, RatingRecency.weight(-1.5), 1e-9)
+        // F16 (2026-12-30): more than two days ahead is a wrong date, not a time zone.
+        assertEquals(0.0, RatingRecency.weight(-3.0), 1e-9)
     }
 
     @Test fun `weight falls monotonically and never leaves zero-to-one`() {

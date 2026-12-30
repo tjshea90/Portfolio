@@ -37,7 +37,7 @@ class DayTradingParamsTest {
 
     private fun plan(p: DayTradingParams, price: Double = 100.0, t: DayTechnicals = live,
                      minutesSinceOpen: Int = 120, lull: Boolean = false, score: Int = -1) =
-        ResearchScore.planInternal(price, t, minutesLeft = 200, middayLull = lull, p = p,
+        ResearchScore.planInternal(price, t, closeMinute = 960, minutesLeft = 200, middayLull = lull, p = p,
             minutesSinceOpen = minutesSinceOpen, score = score)
 
     @Test fun defaultsAreTheOriginalConstants() {
