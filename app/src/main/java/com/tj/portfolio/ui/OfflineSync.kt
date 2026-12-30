@@ -331,7 +331,9 @@ class OfflineSync(
                         var title = n.title
                         var body: String? = null
                         var metaDesc = ""
-                        val real = if (OfflinePages.needsResolving(n.url)) resolveGoogle(n.url) else n.url
+                        val real = (if (OfflinePages.needsResolving(n.url)) resolveGoogle(n.url) else n.url)
+                            // Android refuses plain http, so ask for the same page over https (F21).
+                            ?.let { if (it.startsWith("http://")) "https://" + it.substring(7) else it }
                         if (real != null && OfflinePages.worthFetching(real)) {
                             // Publishers often refuse the first client string; try a second one
                             // before settling for a summary card.
