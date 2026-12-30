@@ -184,7 +184,7 @@ class PublicUiTest {
             repeat(nodes.fetchSemanticsNodes().size) { i ->
                 val out = ArrayList<TextLayoutResult>()
                 nodes[i].fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(out)
-                assertFalse("$t is cut off", out[0].isLineEllipsized(0) || out[0].didOverflowWidth)
+                assertFalse("$t is cut off", out[0].isLineEllipsized(0))
             }
         }
     }

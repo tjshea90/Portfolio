@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -128,8 +127,8 @@ fun CombinedCard(allyValue: Double?, allyDay: Double?, vm: PortfolioViewModel) {
     // opening bell has rung since it was fetched; the line below always says how old it is.
     val pubDayCurrent = dayIsCurrent(snap.fetchedAt, now)
     val pubDay = remember(snap) { PublicView.totals(snap).dayGain }
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(12.dp)) {
+    StatCard(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column {
             Text("Ally + Public", style = MaterialTheme.typography.labelMedium)
             if (allyValue == null) {
                 // NO SUM WITH HALF OF IT MISSING (F33): it used to show Public alone as the total.
@@ -253,8 +252,8 @@ private fun LazyListScope.lotItems(d: PublicDetails, names: Map<String, String>,
     if (d.lots.all { it.lots.isEmpty() }) item { Text("No open tax lots.") }
     d.lots.forEach { g ->
         item(key = "lh:${g.accountId}") {
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(12.dp)) {
+            StatCard(Modifier.padding(vertical = 4.dp)) {
+                Column {
                     Text(names[g.accountId] ?: "Account", fontWeight = FontWeight.SemiBold)
                     Text("Unrealized total " + Fmt.usdSigned(g.total), color = gainColor(g.total, MaterialTheme.colorScheme.onSurface))
                     Small("Short-term " + Fmt.usdSigned(g.shortTerm) + " · Long-term " + Fmt.usdSigned(g.longTerm))
@@ -357,8 +356,8 @@ internal fun PublicHoldingsContent(
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
         item(key = "head") {
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)) {
+            StatCard(Modifier.padding(vertical = 4.dp)) {
+                Row {
                     Column(Modifier.weight(1f)) {
                         Text("Public total", style = MaterialTheme.typography.labelMedium)
                         AutoFitNumber(
@@ -383,7 +382,7 @@ internal fun PublicHoldingsContent(
                         Small("Updated ${Fmt.relative(snap.fetchedAt, now)}" + (if (pub.refreshing) " · refreshing…" else ""))
                         pub.error?.let { Text("Last refresh problem: $it Showing the last snapshot.", color = redText, fontSize = 12.sp) }
                     }
-                    BigIconButton(Icons.Filled.Refresh, "Refresh Public") { onRefresh() }
+                    BigIconButton(Icons.Filled.Refresh, "Refresh Public", filled = false) { onRefresh() }
                 }
             }
         }
@@ -516,8 +515,8 @@ private fun HoldingRow(h: PublicHolding, maxWeight: Double, dayWord: String, sho
 private fun AccountCard(a: PublicAccount, snap: PublicSnapshot, publicTotal: Double, dayWord: String, now: Long) {
     var allOrders by rememberSaveable(a.id) { mutableStateOf(false) }
     val t = remember(a, snap) { PublicView.totals(listOf(a), snap) }
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(Modifier.padding(12.dp)) {
+    StatCard(Modifier.padding(vertical = 6.dp)) {
+        Column {
             Text(a.label, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AutoFitNumber(

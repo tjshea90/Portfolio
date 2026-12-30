@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,8 +51,8 @@ internal fun PublicChartsCard(
 ) {
     val slices = remember(holdings, cash) { PublicView.slices(holdings, cash) }
     if (total <= 0.0 || slices.isEmpty()) return
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+    StatCard(Modifier.padding(vertical = 4.dp)) {
+        Column {
             ChoiceChips(listOf("Size", dayWord, "Total", "Over time"), chart.ordinal) { onChart(PublicChart.entries[it]) }
             Spacer(Modifier.height(6.dp))
             when (chart) {
