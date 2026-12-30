@@ -73,7 +73,7 @@ class WatchSinceAddedTest {
     @Test fun `once the baseline is written the row picks it up on the next recompute`() {
         val vm = vm()
         vm.addWatch("NVDA"); settle()
-        db.setWatchBaseline("NVDA", 100.0)
+        db.setWatchBaseline("NVDA", db.watchlistEntries().single().addedAt, 100.0)
         vm.recompute()
         val r = rowFor(vm, "NVDA")
         assertEquals(100.0, r.watchedBasePrice, 1e-9)

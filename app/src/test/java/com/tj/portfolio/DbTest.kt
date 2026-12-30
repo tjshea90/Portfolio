@@ -159,7 +159,7 @@ class DbTest {
      */
     @Test fun `export then restore keeps the original add date and baseline, not the restore moment`() {
         db.addWatch("NVDA")
-        db.setWatchBaseline("NVDA", 227.44)
+        db.setWatchBaseline("NVDA", db.watchlistEntries().single().addedAt, 227.44)
         val originalAddedAt = db.watchlistEntries().single().addedAt
 
         val json = db.exportJson()
