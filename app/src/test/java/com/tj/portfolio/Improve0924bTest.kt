@@ -413,7 +413,7 @@ class Improve0924bTest {
         while (true) { val i = ShareInbox.next(app) ?: break; ShareInbox.done(i) }
         val uris = ArrayList((0 until 10).map {
             when (it) {
-                4 -> PromptShare.stage(app, "claude-advice-prompt.md", "our prompt")!!     // refused
+                4 -> Uri.parse("content://com.gone.files/answers/none.md")     // cannot be read
                 5 -> foreignUri("x".repeat(500), "big.md")                                    // over the limit
                 else -> foreignUri("answer $it", "f$it.md")
             }
