@@ -1,5 +1,57 @@
 # TASKS — the current job
 
+## AI Hub work order 2026-12-30 — "Portfolio 9.9" audit -> v10.0 (full text, verbatim: audits/2026-12-30/WORK_ORDER.md)
+
+Tj's wishes: audit top to bottom; faster and lighter; better screens; **especially the Public tab: display, sorting, intuitive charts**. Strict rule: check each claim in the code first, build unless wrong / already done / harmful. Order: F1-F8, F38-F42, rest of A, B, C, E.
+Work branch claude/aihub-portfolio-review-5akiao -> main. Status of every item with its reason: audits/2026-12-30/STATUS.md. Not tested on a device; Public parts not tested against the real account.
+
+- [ ] F1
+- [ ] F2
+- [ ] F3
+- [ ] F4
+- [ ] F5
+- [ ] F6
+- [ ] F7
+- [ ] F8
+- [ ] F9
+- [ ] F10
+- [ ] F11
+- [ ] F12
+- [ ] F13
+- [ ] F14
+- [ ] F15
+- [ ] F16
+- [ ] F17
+- [ ] F18
+- [ ] F19
+- [ ] F20
+- [ ] F21
+- [ ] F22
+- [ ] F23
+- [ ] F24
+- [ ] F25
+- [ ] F26
+- [ ] F27
+- [ ] F28
+- [ ] F29
+- [ ] F30
+- [ ] F31
+- [ ] F32
+- [ ] F33
+- [ ] F34
+- [ ] F35
+- [ ] F36
+- [ ] F37
+- [ ] F38
+- [ ] F39
+- [ ] F40
+- [ ] F41
+- [ ] F42
+- [ ] F43
+- [ ] F44
+- [ ] F45
+- [ ] Release v10.0 (bump 119, ship.sh, android.yml on main, record-release)
+
 ## Tj's request, 2026-12-22 (his words) — speed profile (all his apps)
 
 > Make the best profile possible for all of my apps. If the profile can be made to make any app faster, build it. And they should do the profile on install so they run as fast as possible immediately after installing
