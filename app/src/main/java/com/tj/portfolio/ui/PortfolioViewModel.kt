@@ -1290,7 +1290,7 @@ internal fun mergeDayTradingTech(
         minutesSinceOpen = minutesSinceOpen,
         score = tickScore,
         p = engine.params,
-        closeMinute = com.tj.portfolio.util.MarketClock.planCloseMinute(if (now > 0L) now else System.currentTimeMillis())
+        closeMinute = com.tj.portfolio.net.MarketClock.planCloseMinute(if (now > 0L) now else System.currentTimeMillis())
     )
     // THE ENGINE LOOKED AND SAID NO, as opposed to not being able to look at all - the
     // distinction the level fields below turn on. `tradePlan` bails early only on a missing

@@ -161,7 +161,7 @@ class WorkOrder1230Test {
     // ---- F17
 
     @Test fun `bad bars and days that do not exist are refused`() {
-        fun bar(h: Double, l: Double) = com.tj.portfolio.net.IntradayBar(1L, h, l, 10.0, 10.0)
+        fun bar(h: Double, l: Double) = DayTradingEval.IntradayBar(1L, h, l, 10.0, 10.0)
         val blob = DayTradingEval.encodeBars(listOf(bar(11.0, 9.0), bar(9.0, 11.0)))
         assertEquals(1, DayTradingEval.decodeBars(blob).size)
         assertNull(DayTradingEval.sessionBoundsMs("20260230"))
