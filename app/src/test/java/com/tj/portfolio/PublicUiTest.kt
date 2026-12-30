@@ -15,6 +15,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -82,7 +85,7 @@ class PublicUiTest {
 
     private fun scrollTo(text: String) = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true))
 
-    private fun top(text: String) = rule.onAllNodes(hasClickAction() and hasText(text)).fetchSemanticsNodes().minOf { it.positionInRoot.y }
+    private fun top(text: String) = rule.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().minOf { it.positionInRoot.y }
 
     @Test fun headerSaysTotalTodayGainAndAge() {
         show(ready(two))
@@ -182,9 +185,21 @@ class PublicUiTest {
             repeat(nodes.fetchSemanticsNodes().size) { i ->
                 val out = ArrayList<TextLayoutResult>()
                 nodes[i].fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(out)
-                assertFalse("$t is cut off", out[0].hasVisualOverflow)
+                assertFalse("$t is cut off ${out[0].size} ${out[0].layoutInput.style.fontSize} ${out[0].layoutInput.constraints} ${out[0].isLineEllipsized(0)}", out[0].hasVisualOverflow)
             }
         }
+    }
+
+    @Test fun shot() {
+        fun save(name: String) = java.io.File("/tmp/claude-0/s/311901109713/scratchpad/$name.png").outputStream().use {
+            rule.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+        val s = PublicSnapshot(at, listOf(
+            acct("1", 150.0, List(11) { pos("S%02d".format(it), 100.0 + it * it * 40, (it - 5) * 3.1, 200.0 + it * 300) }),
+            acct("2", 20.0, listOf(pos("S03", 1_234_5.89, -345.67, 10_000.0, name = "Berkshire Hathaway Incorporated Class B Common Stock"), pos("BTC", 300.0, 0.0, 100.0, "CRYPTO")))))
+        show(ready(s))
+        save("size")
+        prefs = prefs.copy(chart = PublicChart.TODAY); rule.waitForIdle(); save("today")
+        scrollTo("BTC"); save("rows")
     }
 
     @Test fun everyChartDrawsForOneEightAndThirtyHoldings() {
