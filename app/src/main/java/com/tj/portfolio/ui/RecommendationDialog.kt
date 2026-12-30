@@ -107,10 +107,11 @@ fun RecommendationBadge(recommendation: Recommendation?, onClick: () -> Unit) {
  * [r] is null in the brief window before the first compute lands for a symbol, or when there
  * simply is not enough published data to compute one at all (`Recommend.build` returns an
  * honest null rather than a guess in that case) - shown as a plain "still gathering" state
- * rather than a blank or broken-looking dialog.
+ * rather than a blank or broken-looking dialog. [noData] says which: the numbers are in and still
+ * give no result, so waiting will not help (F37).
  */
 @Composable
-fun RecommendationDialog(r: Recommendation?, symbol: String, onDismiss: () -> Unit) {
+fun RecommendationDialog(r: Recommendation?, symbol: String, noData: Boolean = false, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -122,12 +123,13 @@ fun RecommendationDialog(r: Recommendation?, symbol: String, onDismiss: () -> Un
         text = {
             Column(
                 Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = dialogTextHeight())
                     .verticalScroll(rememberScrollState())
             ) {
                 if (r == null) {
                     Text(
-                        "Still gathering data for $symbol - check back in a moment.",
+                        if (noData) "Not enough published data to rate $symbol."
+                        else "Still gathering data for $symbol - check back in a moment.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 } else {

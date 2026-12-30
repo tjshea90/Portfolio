@@ -81,6 +81,7 @@ fun PortfolioScreen(
     // is held. Same reasoning DetailScreen's own effects already document for `rememberUpdatedState`.
     val fundMap by vm.fundamentals.collectAsState()
     val recommendations by vm.recommendations.collectAsState()
+    val recLoading by vm.recLoading.collectAsState()
     val heldSymbols = rows.map { it.symbol }
 
     LaunchedEffect(heldSymbols) {
@@ -224,13 +225,20 @@ fun PortfolioScreen(
                 val recommendation by remember(row.symbol) {
                     derivedStateOf { recommendations[row.symbol] }
                 }
+                val noRating by remember(row.symbol) {
+                    derivedStateOf {
+                        recommendations[row.symbol] == null && fundMap[row.symbol] != null &&
+                            row.symbol !in recLoading
+                    }
+                }
                 StockRowItem(
                     row,
                     onClick = { onOpen(row.symbol) },
                     onNews = { onOpenNews(row.symbol) },
                     onAction = { a -> pending = PendingAction(row.symbol, a) },
                     plMode = state.plMode,
-                    recommendation = recommendation
+                    recommendation = recommendation,
+                    noRating = noRating && row.price > 0.0
                 )
                 RowSeparator()
             }

@@ -80,7 +80,9 @@ def block(src, tag, start=0):
         j = src.find(">", i)
         if j < 0:
             return None
-        after = src[i + len(tag) + 1]
+        after = src[i + len(tag) + 1:i + len(tag) + 2]
+        if not after:
+            return None
         if after not in ">/ \n\r\t":
             start = i + 1
             continue
@@ -353,10 +355,10 @@ def main_market(pages):
         try:
             REQUESTS["doc"] += 1
             body = get(href.replace("-index.htm", ".txt"))
+            f = parse_form4("", acc, href, stamp, body)
         except Exception as e:
             print(f"   ! {acc}: {e}")
             continue
-        f = parse_form4("", acc, href, stamp, body)
         if f:
             filings.append(f)
         time.sleep(0.12)
@@ -404,10 +406,10 @@ def main(symbols):
         try:
             REQUESTS["doc"] += 1
             body = get(href.replace("-index.htm", ".txt"))
+            f = parse_form4(sym, acc, href, stamp, body)
         except Exception as e:
             print(f"   ! {sym} {acc}: {e}")
             continue
-        f = parse_form4(sym, acc, href, stamp, body)
         if f:
             filings.append(f)
         time.sleep(0.12)

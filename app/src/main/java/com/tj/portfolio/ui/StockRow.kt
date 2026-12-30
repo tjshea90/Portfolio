@@ -102,7 +102,9 @@ fun StockRowItem(
      * (or for a symbol nothing could be computed for) - the chip then shows "..." rather than
      * a blank space, the same placeholder the detail screen's tab uses while it waits.
      */
-    recommendation: Recommendation? = null
+    recommendation: Recommendation? = null,
+    /** The company numbers are in and there is still no [recommendation]. */
+    noRating: Boolean = false
 ) {
     var menu by remember { mutableStateOf(false) }
     var showRecommendation by remember { mutableStateOf(false) }
@@ -343,7 +345,7 @@ fun StockRowItem(
         }
 
         if (showRecommendation) {
-            RecommendationDialog(recommendation, row.symbol) { showRecommendation = false }
+            RecommendationDialog(recommendation, row.symbol, noRating) { showRecommendation = false }
         }
 
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

@@ -15,7 +15,7 @@ D="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$D" || exit 1
 # A release task must not proceed on a missing or wrong keystore; anything
 # else (tests, lint, debug) may. Decided from the task names actually passed.
 MODE=""
-case " $* " in *" :app:assembleRelease "*|*" assembleRelease "*|*" bundleRelease "*) MODE="--release" ;; esac
+case " $* " in *" :app:assembleRelease "*|*" assembleRelease "*|*" bundleRelease "*|*":app:bundleRelease "*) MODE="--release" ;; esac
 
 if ! bash tools/ensure-build-env.sh $MODE; then
   echo "  FAIL  build environment is not ready — not running Gradle."

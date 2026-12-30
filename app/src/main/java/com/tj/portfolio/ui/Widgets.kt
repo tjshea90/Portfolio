@@ -589,6 +589,11 @@ fun KeyValue(label: String, value: String, valueColor: Color? = null, bold: Bool
     }
 }
 
+/** How tall the scrolling text of a dialog may be: 65% of the screen, so a tall tablet shows more. */
+@Composable
+internal fun dialogTextHeight() =
+    (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.65f).dp
+
 @Composable
 fun SectionHeader(text: String) {
     Text(

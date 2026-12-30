@@ -39,7 +39,7 @@ fun DayTradingDetailDialog(r: ResearchRow, onDismiss: () -> Unit) {
         text = {
             Column(
                 Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = dialogTextHeight())
                     .verticalScroll(rememberScrollState())
             ) {
                 DayTradingPlanContent(r)

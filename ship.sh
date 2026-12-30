@@ -39,7 +39,13 @@ NOTE="${1:-}"; [ -z "$NOTE" ] && { echo "FAIL: a one-line change note is require
 # actually committed, and leaves the tree looking like the last session was interrupted when
 # it wasn't (see tools/resume.sh's mid-change warning - it must not cry wolf on every ship).
 if [ -d .git ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-  bash tools/ckpt.sh "pre-ship: $NOTE" "ship.sh gates and releases this" >/dev/null 2>&1
+  # CHECKED, not assumed (F44): "committed" was printed over a refused commit too.
+  if ! bash tools/ckpt.sh "pre-ship: $NOTE" "ship.sh gates and releases this" > /tmp/ship-ckpt.log 2>&1 \
+     || [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    echo "  FAIL  the working tree could not be committed. Not shipping this."
+    tail -5 /tmp/ship-ckpt.log | sed 's/^/          /'
+    exit 1
+  fi
   echo "  OK    committed the working tree before releasing"
 fi
 
@@ -103,10 +109,18 @@ if [ "$LOCAL" -eq 1 ]; then
     echo "  FAIL  the APK is not signed with the certificate the phone accepts."
     exit 1
   fi
-  mkdir -p releases
-  cp "$APK_OUT" "releases/Portfolio-v${VNAME}.apk"
+  # Copied under another name first, so a full disk cannot leave half an APK under the real one.
+  if ! mkdir -p releases || ! cp "$APK_OUT" releases/.tmp.apk \
+     || ! mv releases/.tmp.apk "releases/Portfolio-v${VNAME}.apk"; then
+    rm -f releases/.tmp.apk
+    echo "  FAIL  could not copy the APK into releases/."
+    exit 1
+  fi
   echo "  OK    apk at releases/Portfolio-v${VNAME}.apk"
-  bash tools/record-release.sh "$TAG" "$NOTE (built locally)"
+  if ! bash tools/record-release.sh "$TAG" "$NOTE (built locally)"; then
+    echo "  FAIL  the APK is built, but the release could not be recorded or pushed. Run record-release.sh again."
+    exit 1
+  fi
   echo
   echo "== released v$VNAME (code $VCODE) locally =="
   exit 0
@@ -142,7 +156,8 @@ confirm the Release is published (get_release_by_tag is enough) and then run:
   bash tools/record-release.sh v$VNAME \"$NOTE\"
 Do NOT try to send Tj the APK - he downloads it himself from the Release page
 (CLAUDE.md, his rule of 2026-09-11), and this container cannot fetch a private
-repo's release asset bytes anyway." >/dev/null 2>&1
+repo's release asset bytes anyway." >/dev/null 2>&1 \
+  || { echo "  FAIL  the next step could not be saved in CHECKPOINT.md. Run tools/ckpt.sh by hand."; exit 1; }
 echo "  OK    next step recorded in CHECKPOINT.md (survives an interruption here)"
 echo
 echo "== v$VNAME (code $VCODE) is ready for GitHub to build =="

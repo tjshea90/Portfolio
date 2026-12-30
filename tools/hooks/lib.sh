@@ -34,8 +34,16 @@ hook_collect() {
   n=${#repos[@]}
   [ "$n" -eq 0 ] && return 0
 
+  # A repo needs 12 seconds to be worth starting. When the shares are smaller, fewer repos run and
+  # the rest are NAMED: raising every share to 12 went over the hook's own limit and lost them all.
+  local max=$(( budget / 12 )); [ "$max" -lt 1 ] && max=1
+  if [ "$n" -gt "$max" ]; then
+    local s; local -a names=()
+    for s in "${repos[@]:$max}"; do names+=("$(basename "${s%/}")"); done
+    printf 'NOT RUN, no time left in this hook (%s): %s\n' "$script" "${names[*]}"
+    repos=("${repos[@]:0:$max}"); n=$max
+  fi
   per=$(( budget / n ))
-  [ "$per" -lt 12 ] && per=12
 
   # Tells the scripts below that the hooks are demonstrably firing — they are
   # what is running us. Without it every repo's resume.sh would try to repair
@@ -44,10 +52,12 @@ hook_collect() {
   export CLAUDE_HOOKS_ACTIVE=1
 
   for d in "${repos[@]}"; do
-    local out
+    local out rc=0
     # A here-string rather than a pipe so a script that never reads stdin
     # (resume/autosave/toobig) is unaffected either way.
-    out="$( cd "$d" && timeout "$per" bash "$script" --text <<<"$input" 2>/dev/null || true )"
+    out="$( cd "$d" && timeout "$per" bash "$script" --text <<<"$input" 2>/dev/null )" || rc=$?
+    [ "$rc" -eq 124 ] && out="${out:+$out
+}The save did not finish in time ($script in $(basename "${d%/}"))."
     [ -n "$out" ] || continue
     # Only label the source when there is more than one repo. With a single
     # repo — the normal case — a header is pure context cost for no

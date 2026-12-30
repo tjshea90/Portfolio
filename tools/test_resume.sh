@@ -177,7 +177,8 @@ esac
 # ---- the build environment provisions itself -------------------------------
 # The point of these: a session must never be told "go run a second command"
 # before it can build, and must never be allowed to ship with the wrong key.
-case "$( bash tools/ensure-build-env.sh --check 2>&1 )" in
+# In the fixture, like everything else here: nothing below may touch the real checkout.
+case "$( cd "$RA" && bash tools/ensure-build-env.sh --check 2>&1 )" in
   *"android sdk"*|*"build environment ready"*) ok "ensure-build-env --check reports SDK state without installing" ;;
   *) bad "ensure-build-env --check said something unexpected" ;;
 esac
@@ -289,7 +290,7 @@ esac
   || bad "tools/record-release.sh is missing — a green run could never be recorded"
 
 # It must refuse to record without being told what was released.
-( bash tools/record-release.sh >/dev/null 2>&1 ) \
+( cd "$RA" && bash tools/record-release.sh >/dev/null 2>&1 ) \
   && bad "record-release.sh accepted empty arguments" \
   || ok "record-release.sh refuses to record an unnamed release"
 
@@ -303,19 +304,22 @@ esac
 # few seconds. This is the one mistake that would make CI actively harmful.
 WF=".github/workflows/android.yml"
 if [ -f "$WF" ]; then
-  if python3 - "$WF" <<'PY' >/dev/null 2>&1
+  python3 - "$WF" <<'PY' >/dev/null 2>&1
 import sys
 try: import yaml
-except ImportError: sys.exit(0)
+except ImportError: sys.exit(3)
 w = yaml.safe_load(open(sys.argv[1]))
 on = w.get(True, w.get("on"))          # bare `on:` parses as the boolean True
 push = (on or {}).get("push") or {}
 assert "branches" not in push, "workflow has a branch push trigger"
+assert "push" not in (on or {}) or "tags" in push, "a push trigger without tags runs on every branch"
 assert "tags" in push or "workflow_dispatch" in (on or {}), "no tag/dispatch trigger"
 PY
-  then ok "CI workflow triggers on tags/dispatch only, never on every push"
-  else bad "CI workflow would run on branch pushes — autosave would fire it constantly"
-  fi
+  case $? in
+    0) ok "CI workflow triggers on tags/dispatch only, never on every push" ;;
+    3) printf '  skipped  %s\n' "CI trigger check (no PyYAML here)" ;;
+    *) bad "CI workflow would run on branch pushes — autosave would fire it constantly" ;;
+  esac
   case "$(cat "$WF")" in
     *"tools/checkkeystore.sh"*) ok "CI verifies the keystore with the repo's own check" ;;
     *) bad "CI does not verify the signing keystore" ;;
@@ -353,6 +357,22 @@ printf 'EXAMPLE_KEY = "ghp_%s"  # PLACEHOLDER\n' "0123456789abcdef0123456789abcd
 ( cd "$S" && git add -A >/dev/null 2>&1 )
 ( cd "$S" && bash tools/secretscan.sh >/dev/null 2>&1 ) && ok "secretscan ignores an obvious placeholder" \
   || bad "secretscan false-positives on a placeholder — this wedges ALL auto-saving"
+
+rm -f "$S/fixture.txt"; ( cd "$S" && git add -A >/dev/null 2>&1 && git commit -qm clean >/dev/null 2>&1 )
+printf 'token = "ghp_%s"\n' "0123456789abcdef0123456789abcdef01" > "$S/new file.txt"
+( cd "$S" && bash tools/secretscan.sh >/dev/null 2>&1 ) && bad "secretscan missed a token in a new file" || ok "secretscan also reads files that were never added"
+rm -f "$S/new file.txt"
+
+# ---- a refused commit is not reported as saved ---------------------------------
+printf '#!/bin/sh\nexit 1\n' > "$S/.git/hooks/pre-commit"; chmod +x "$S/.git/hooks/pre-commit"
+echo x > "$S/change.txt"
+OUT="$( cd "$S" && bash tools/autosave.sh --text 2>/dev/null )"
+case "$OUT" in *"COMMIT FAILED"*) ok "autosave says so when the commit fails" ;; *) bad "autosave is silent about a failed commit" ;; esac
+OUT="$( cd "$S" && CLAUDE_HOOK_SETTINGS="$TMP/fx-settings.json" CLAUDE_REPO_ROOT="$FAKE" bash tools/ckpt.sh a b 2>/dev/null )" \
+  && bad "ckpt.sh reported success over a failed commit" || ok "ckpt.sh fails when the commit fails"
+OUT="$( cd "$S" && bash tools/toobig.sh --text 2>/dev/null )"
+case "$OUT" in *"Nothing is lost"*) bad "toobig.sh says nothing is lost over a failed commit" ;; *) ok "toobig.sh does not promise what is not saved" ;; esac
+rm -f "$S/.git/hooks/pre-commit"
 
 # ---- 7. 'nothing to push' is never guessed -----------------------------------
 # Answering 0 when the truth is unknown is how work gets left in a dead

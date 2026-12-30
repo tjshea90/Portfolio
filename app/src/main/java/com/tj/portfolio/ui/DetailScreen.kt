@@ -1010,7 +1010,11 @@ fun DetailScreen(
     }
 
     if (showRecommendation) {
-        RecommendationDialog(recommendation, symbol) { showRecommendation = false }
+        val recLoading by vm.recLoading.collectAsState()
+        RecommendationDialog(
+            recommendation, symbol,
+            noData = fundamentals != null && price > 0.0 && symbol !in recLoading
+        ) { showRecommendation = false }
     }
 
     if (addingTxn) {

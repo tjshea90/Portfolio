@@ -165,7 +165,8 @@ fun WatchlistScreen(
             )
         }
 
-        Row(
+        // Nothing to long-press in an empty list (F37).
+        if (rows.isNotEmpty()) Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

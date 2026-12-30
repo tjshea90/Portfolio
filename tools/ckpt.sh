@@ -179,12 +179,15 @@ fi
 if git diff --cached --quiet 2>/dev/null; then
   echo "  ckpt $N: nothing changed on disk — no commit made"
 else
-  git commit -q -m "ckpt $N: $DID
+  if ! git commit -q -m "ckpt $N: $DID
 
 next: ${NEXT:-see TASKS.md}
 tests: $TESTS
 
-Co-Authored-By: Claude <noreply@anthropic.com>" >/dev/null 2>&1
+Co-Authored-By: Claude <noreply@anthropic.com>" >/dev/null 2>&1; then
+    echo "  COMMIT FAILED: nothing was saved. Try: git status, then git commit by hand."
+    exit 1
+  fi
   echo "  ckpt $N committed · $TESTS"
 fi
 [ "$FAIL" -gt 0 ] && echo "  NOTE: red suites recorded, not hidden:$REDS"

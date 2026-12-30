@@ -28,7 +28,12 @@ D="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; cd "$D" || exit 0
 # already unstaged everything — must not report "clean" on an unstaged secret.
 # So fall back to the whole working tree when the index is empty.
 DIFF="$(git diff --cached -U0 2>/dev/null || true)"
-[ -z "$DIFF" ] && DIFF="$(git diff HEAD -U0 2>/dev/null || true)"
+if [ -z "$DIFF" ]; then
+  # New files are in no diff until they are added, so they are shown as one (F44).
+  DIFF="$(git diff HEAD -U0 2>/dev/null || true)
+$(git ls-files -z --others --exclude-standard 2>/dev/null \
+    | xargs -0 -r -n1 git diff --no-index -U0 -- /dev/null 2>/dev/null || true)"
+fi
 ADDED="$(printf '%s\n' "$DIFF" | grep '^+' | grep -v '^+++' || true)"
 [ -z "$ADDED" ] && exit 0
 

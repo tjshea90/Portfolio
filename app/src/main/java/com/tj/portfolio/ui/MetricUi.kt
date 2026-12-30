@@ -236,7 +236,7 @@ fun ExplainDialog(e: Explanation, onDismiss: () -> Unit) {
         text = {
             Column(
                 Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = dialogTextHeight())
                     .verticalScroll(rememberScrollState())
             ) {
                 if (e.read.isNotBlank()) {

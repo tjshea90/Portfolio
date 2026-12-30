@@ -336,12 +336,14 @@ fun ResearchScreen(
     // watched/held set - two SQLite reads, which is why it is remembered at all - was only
     // recomputed when the STOCK pass ran, and a fund just added to the watchlist could show no
     // FOLLOWING chip until then.
-    val watched = remember(set.generated, set.etfGenerated, set.explained) {
+    // AND ON THE LISTS THEMSELVES (F37): a stock bought or followed showed no chip until the next pass.
+    val mine = state.rows.map { it.symbol to it.watchOnly }
+    val watched = remember(set.generated, set.etfGenerated, set.explained, mine) {
         vm.watchedSymbols() + vm.heldSymbols()
     }
     // WHAT TJ OWNS, apart from what he watches (2026-12-05) - the ETF cards say OWNED, and name
     // the stocks he already holds directly inside a fund. Keyed like `watched`, plus the review.
-    val held = remember(set.generated, set.etfGenerated, set.explained, etfReview) { vm.heldSymbols() }
+    val held = remember(set.generated, set.etfGenerated, set.explained, etfReview, mine) { vm.heldSymbols() }
     // CLAUDE'S LIST OR THE APP'S - only on the ETF tab, only while a review exists.
     val review = etfReview
     val claudeView = section == Section.ETFS && review != null && etfView == ETF_VIEW_CLAUDE
@@ -1020,7 +1022,7 @@ internal fun ResearchCard(
                 // entirely once the font scale makes it a threat. The `contentDescription`
                 // says the whole thing regardless, which is the part that a screen reader -
                 // and the accessibility case - actually needed.
-                val labelFits = LocalDensity.current.fontScale <= 1.15f
+                val labelFits = LocalDensity.current.fontScale <= 1.25f
                 // ---- WHOSE NUMBER IS THIS? (Round 66 audit, R1.)
                 //
                 // A row the app screened carries its own score out of 100. A row Claude ADDED
@@ -1041,7 +1043,7 @@ internal fun ResearchCard(
                 }
                 Column(
                     Modifier
-                        .size(46.dp)
+                        .size(52.dp)
                         .background(c.copy(alpha = 0.16f), CircleShape)
                         .semantics(mergeDescendants = true) {
                             contentDescription = when {

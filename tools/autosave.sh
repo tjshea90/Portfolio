@@ -59,9 +59,12 @@ git add -A >/dev/null 2>&1
 
 if ! git diff --cached --quiet 2>/dev/null; then
   if bash tools/secretscan.sh >.git/autosave-scan.log 2>&1; then
-    git commit -q -m "auto-checkpoint: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    if ! git commit -q -m "auto-checkpoint: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       -m "Automatic hook checkpoint — not a reviewed commit. See CHECKPOINT.md
-for where the session actually stands." >/dev/null 2>&1
+for where the session actually stands." >/dev/null 2>&1; then
+      say "COMMIT FAILED in $(basename "$D"): nothing was saved. The changes are only in this container. Run: git status, then bash tools/ckpt.sh"
+      exit 0
+    fi
   else
     # Unstage so a later deliberate ckpt.sh does not inherit the staged secret,
     # and make it LOUD: a silent skip here would look identical to working.

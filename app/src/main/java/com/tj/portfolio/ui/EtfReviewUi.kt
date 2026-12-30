@@ -398,10 +398,10 @@ internal fun EtfPickCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // CLAUDE'S RANK, IN A CIRCLE THAT SAYS SO - never the app's SCORE circle, which
                 // is a measured number on a different scale (see [ResearchRow.conviction]).
-                val labelFits = LocalDensity.current.fontScale <= 1.15f
+                val labelFits = LocalDensity.current.fontScale <= 1.25f
                 Column(
                     Modifier
-                        .size(46.dp)
+                        .size(52.dp)
                         .background(vc.copy(alpha = 0.16f), CircleShape)
                         .semantics(mergeDescendants = true) {
                             contentDescription = "Claude's number ${pick.rank} pick" +
