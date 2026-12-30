@@ -136,8 +136,10 @@ class WorkOrder1230Test {
 
     @Test fun `a reduced fund answer does not say its returns were checked`() {
         val top = """"topHoldings":{"holdings":[]},"quoteType":{"quoteType":"ETF"}"""
-        assertFalse(HoldingsFeed.parse("A", JSONObject("{$top}")).performanceChecked)
+        assertFalse(HoldingsFeed.parse("A", JSONObject("{$top}"), full = false).performanceChecked)
         assertTrue(HoldingsFeed.parse("A", JSONObject("""{$top,"fundPerformance":{}}""")).performanceChecked)
+        // The full question answered without the part is an answer: not asked again on every use.
+        assertTrue(HoldingsFeed.parse("A", JSONObject("{$top}")).performanceChecked)
     }
 
     // ---- F16

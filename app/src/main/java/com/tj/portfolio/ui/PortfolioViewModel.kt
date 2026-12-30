@@ -6480,7 +6480,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 } else withContext(Dispatchers.IO) {
                     runCatching { com.tj.portfolio.net.HoldingsFeed.holdings(sym) }.getOrNull()
                 }
-                if (fresh != null) holdingsRetry.success(sym) else holdingsRetry.failure(sym)
+                // A fund's reduced answer stays "to be asked again" (F15), so it waits like a failure does.
+                if (fresh != null && (!fresh.isFund || fresh.performanceChecked)) holdingsRetry.success(sym)
+                else holdingsRetry.failure(sym)
                 if (fresh != null) {
                     // WRITTEN EVEN WHEN EMPTY, and that is deliberate. "This symbol is an
                     // ordinary share and has no holdings" is a real answer with a real
