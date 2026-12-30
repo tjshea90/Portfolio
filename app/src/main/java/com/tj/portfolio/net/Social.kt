@@ -105,7 +105,8 @@ object Social {
                 b.contains("certificate") || b.contains("ssl") || b.contains("handshake")
             return if (sourceRefused) null else emptyList()
         }
-        val arr = JSONArray(r.body)
+        // A 200 that is not the list is the source failing as well (F21).
+        val arr = runCatching { JSONArray(r.body) }.getOrNull() ?: return null
         val out = ArrayList<Trending>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue

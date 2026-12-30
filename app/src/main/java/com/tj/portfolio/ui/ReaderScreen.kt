@@ -101,8 +101,23 @@ fun ReaderScreen(
     // a transient one-line message under the toolbar (reader view declined, and so on)
     var notice by remember { mutableStateOf<String?>(null) }
 
+    /** A link on the page was followed: the saved copy belongs to [target], not to what is open now. */
+    var followed by remember { mutableStateOf(false) }
+
     // Held so the toolbar and the back button can drive the page that is already loaded.
     var web by remember { mutableStateOf<WebView?>(null) }
+
+    /**
+     * Reload means the page itself (F21). `reload()` on a saved copy only shows that copy again, for
+     * good, and every later error stayed hidden behind it. With no network it comes back by itself.
+     */
+    fun reload() {
+        readerMode = false
+        if (showingSaved) {
+            showingSaved = false; failed = null; notice = null
+            web?.loadUrl(target.url)
+        } else web?.reload()
+    }
 
     // Composed inside the screen, so this callback is registered AFTER the app-level one and
     // therefore runs first: back walks the article's own history before it closes the reader.
@@ -137,8 +152,7 @@ fun ReaderScreen(
                 )
             }
             BigIconButton(Icons.Filled.Refresh, "Reload", iconSize = 22) {
-                readerMode = false
-                web?.reload()
+                reload()
             }
             androidx.compose.foundation.layout.Box {
                 BigIconButton(Icons.Filled.MoreVert, "More", iconSize = 22) { menu = true }
@@ -148,8 +162,7 @@ fun ReaderScreen(
                         onClick = {
                             menu = false
                             if (readerMode) {
-                                readerMode = false
-                                web?.reload()
+                                reload()
                             } else {
                                 // The script returns 'ok' or 'none'. Not every page HAS an
                                 // article - a quote page, a video, a paywall stub - and
@@ -185,7 +198,7 @@ fun ReaderScreen(
                             menu = false
                             runCatching {
                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, currentUrl.toUri()))
-                            }
+                            }.onFailure { notice = "No app could open this link." }
                         }
                     )
                     DropdownMenuItem(
@@ -206,6 +219,7 @@ fun ReaderScreen(
                             menu = false
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("link", currentUrl))
+                            notice = "Link copied."
                         }
                     )
                 }
@@ -269,12 +283,15 @@ fun ReaderScreen(
                             val scheme = u.scheme?.lowercase()
                             // http(s) stays in here; anything else is another app's business
                             // and is only ever opened because the user tapped it.
-                            if (scheme == "http" || scheme == "https") return false
+                            if (scheme == "http" || scheme == "https") {
+                                if (request.isForMainFrame && request.hasGesture()) { followed = true; showingSaved = false }
+                                return false
+                            }
                             // JS is on, so a script/redirect could fire this with no tap.
                             if (!request.hasGesture()) return true
                             runCatching {
                                 view.context.startActivity(Intent(Intent.ACTION_VIEW, u))
-                            }
+                            }.onFailure { notice = "No app could open this link." }
                             return true
                         }
 
@@ -369,7 +386,7 @@ fun ReaderScreen(
                             // ad image must not put an error banner over a readable article.
                             if (request.isForMainFrame) {
                                 // A saved copy beats an error banner: this is the offline case.
-                                val saved = offlineHtml(target.url)
+                                val saved = if (followed) null else offlineHtml(target.url)
                                 if (saved != null && !showingSaved) {
                                     showingSaved = true
                                     view.loadDataWithBaseURL(target.url, saved, "text/html", "utf-8", null)
@@ -413,6 +430,7 @@ fun ReaderScreen(
         if (target.url != loadedUrl) {
             loadedUrl = target.url
             pageTitle = target.title
+            showingSaved = false; followed = false; failed = null; notice = null
             web?.loadUrl(target.url)
         }
     }

@@ -112,7 +112,7 @@ fun StockRowItem(
     // NO PRICE, NO MONEY FIGURES (full-tests audit 2026-09-22, U-L2). A holding whose quote has
     // not arrived yet - a new ticker, a first launch offline - showed "$0.00" for the position
     // and "+$0.00" for a same-day buy: confident zeros standing in for "not known yet".
-    val showDay = row.price > 0 && (hasDay || row.boughtToday)
+    val showDay = row.price > 0 && (hasDay || row.boughtToday) && !row.staleDay
 
     Box {
         Column(
@@ -244,7 +244,8 @@ fun StockRowItem(
                         value = if (showDay)
                             plLead(plMode, row.dayPnl, row.dayPnlPct) else "--",
                         sub = if (showDay)
-                            plSub(plMode, row.dayPnl, row.dayPnlPct) else null,
+                            plSub(plMode, row.dayPnl, row.dayPnlPct)
+                        else if (row.staleDay) staleDayText(row) else null,
                         color = if (showDay) signColor(row.dayPnl)
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -502,6 +503,10 @@ private fun WatchedSinceLine(row: Row) {
 }
 
 /** One of the three "your money" figures: a quiet label over a bold number. */
+/** In place of a day's gain that belongs to an earlier session - see [Row.staleDay]. */
+internal fun staleDayText(row: com.tj.portfolio.ui.Row): String =
+    if (row.sessionLabel.isBlank()) "no price yet today" else "no price that day"
+
 @Composable
 private fun MoneyCell(
     label: String,

@@ -1377,8 +1377,8 @@ private fun OverviewTab(
                                 )
                                 if (row.boughtToday) append("  (from your fill)")
                             },
-                            plInline(state.plMode, row.dayPnl, row.dayPnlPct),
-                            signColor(row.dayPnl), bold = true
+                            if (row.staleDay) staleDayText(row) else plInline(state.plMode, row.dayPnl, row.dayPnlPct),
+                            if (row.staleDay) MaterialTheme.colorScheme.onSurfaceVariant else signColor(row.dayPnl), bold = true
                         )
                         if (row.boughtToday) {
                             KeyValue(

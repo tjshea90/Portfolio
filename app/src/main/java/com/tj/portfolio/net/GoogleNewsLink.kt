@@ -21,7 +21,7 @@ import java.util.Base64
  */
 object GoogleNewsLink {
 
-    private val ARTICLE = Regex("""news\.google\.com/(?:rss/)?(?:read|articles)/([A-Za-z0-9_\-=]+)""")
+    private val ARTICLE = Regex("""^\s*https?://news\.google\.com/(?:rss/)?(?:read|articles)/([A-Za-z0-9_\-=]+)""")
     private val SIG = Regex("""data-n-a-sg="([^"]+)"""")
     private val TS = Regex("""data-n-a-ts="([^"]+)"""")
     private val RESULT = Regex("""garturlres\\+"\s*,\s*\\+"(https?:.*?)\\+"""")
@@ -66,7 +66,7 @@ object GoogleNewsLink {
     /** The publisher URL inside a batchexecute reply, or null. */
     fun parseExchange(reply: String): String? {
         val raw = RESULT.find(reply)?.groupValues?.get(1) ?: return null
-        return unicodeUnescape(raw).takeIf { it.startsWith("http") && !isGoogleNews(it) }
+        return unicodeUnescape(raw).takeIf { (it.startsWith("http://") || it.startsWith("https://")) && !isGoogleNews(it) }
     }
 
     private fun jsonString(s: String): String =

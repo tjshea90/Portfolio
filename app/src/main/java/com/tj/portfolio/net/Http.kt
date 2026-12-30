@@ -56,6 +56,7 @@ object Http {
         @Volatile var until: Long = 0L      // no requests before this moment
         @Volatile var strikes: Int = 0      // consecutive rate-limited responses
         @Volatile var failures: Int = 0     // consecutive failures to connect at all
+        @Volatile var armedAt: Long = 0L    // when the current pause began
         @Volatile var level: Int = 0        // how many times the unreachable backoff has escalated
     }
 
@@ -248,6 +249,7 @@ object Http {
         val (strikes, until) = nextRateLimit(now, st.until, st.strikes, retryAfterMs)
         st.strikes = strikes
         st.until = until
+        st.armedAt = now
     }
 
     /**
@@ -320,12 +322,16 @@ object Http {
         if (st.failures >= FAILURES_BEFORE_BACKOFF && now >= st.until) {
             st.level += 1
             st.until = now + unreachableBackoffMs(st.level)
+            st.armedAt = now
         }
     }
 
     @Synchronized
-    private fun noteSuccess(host: String) {
+    private fun noteSuccess(host: String, startedAt: Long) {
         val st = hosts[host] ?: return
+        // An answer to a request sent BEFORE the pause began says nothing about it (F23): a slow
+        // download that ended after a 429 used to clear the 429.
+        if (st.armedAt > startedAt) return
         if (st.strikes != 0 || st.until != 0L || st.failures != 0 || st.level != 0) {
             st.strikes = 0; st.until = 0L; st.failures = 0; st.level = 0
         }
@@ -341,7 +347,7 @@ object Http {
      */
     @Synchronized
     fun clearCooldowns() {
-        hosts.values.forEach { it.strikes = 0; it.failures = 0; it.level = 0; it.until = 0L }
+        hosts.values.forEach { it.strikes = 0; it.failures = 0; it.level = 0; it.until = 0L; it.armedAt = 0L }
     }
 
     // ------------------------------------------------------- conditional GET
@@ -610,6 +616,7 @@ object Http {
         // app declined to send is not traffic the provider ever saw, and including it would
         // overstate the load.
         noteRequest(host)
+        val startedAt = System.currentTimeMillis()
         // CANCELLATION HAS TO REACH THE SOCKET, or it is not cancellation.
         //
         // `HttpURLConnection` blocks in `read()`, and coroutine cancellation is cooperative -
@@ -648,7 +655,7 @@ object Http {
             val code = conn.responseCode
 
             if (code == 304 && prior != null) {
-                noteSuccess(host)
+                noteSuccess(host, startedAt)
                 // Retention is measured by last USE, not last change - otherwise a feed that
                 // is stable enough to answer 304 for a month, which is exactly the kind worth
                 // caching, ages out of the table and has to be downloaded in full again.
@@ -670,10 +677,13 @@ object Http {
 
             val declared = conn.contentLengthLong
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val read = stream?.let { read(it, conn.contentEncoding, declared) }
+            // The read timeout only limits the wait for the NEXT bytes, so a server that sends a few
+            // at a time held one of four slots for ever (F23).
+            val limit = maxOf(MAX_TRANSFER_MS, 3L * timeoutMs)
+            val read = stream?.let { read(it, conn.contentEncoding, declared, limit) }
             val body = read?.text ?: ""
             if (code in 200..299) {
-                noteSuccess(host)
+                noteSuccess(host, startedAt)
                 if (conditionalKey) {
                     val etag = conn.getHeaderField("ETag")
                     val lm = conn.getHeaderField("Last-Modified")
@@ -767,6 +777,7 @@ object Http {
                 }
             }
             noteRequest(host)
+            val startedAt = System.currentTimeMillis()
             // Same reasoning as get()'s connRef: an AtomicReference, not a captured `var`,
             // so the cancellation handler (running on whichever thread called cancel()) is
             // guaranteed to see the connection the IO thread assigned.
@@ -798,7 +809,7 @@ object Http {
                 // postJson results are never cached, so completeness is not consulted here.
                 val body = stream?.let { read(it, conn.contentEncoding, conn.contentLengthLong).text }
                     ?: ""
-                if (code in 200..299) noteSuccess(host)
+                if (code in 200..299) noteSuccess(host, startedAt)
                 HttpResult(code, body)
             } catch (e: Exception) {
                 if (coroutineContext[Job]?.isActive == false) throw e
@@ -816,6 +827,7 @@ object Http {
      * page or a feed that suddenly serves a huge payload is read entirely into a String on
      * a phone - and every one of these runs concurrently with up to five others.
      */
+    private const val MAX_TRANSFER_MS = 45_000L
     private const val MAX_BODY_CHARS = 4_000_000
 
     /**
@@ -831,9 +843,10 @@ object Http {
     private fun read(
         input: java.io.InputStream,
         encoding: String?,
-        declaredBytes: Long
+        declaredBytes: Long,
+        limitMs: Long = Long.MAX_VALUE
     ): Body {
-        val counting = CountingStream(input)
+        val counting = CountingStream(input, limitMs)
         val s = when {
             encoding.equals("gzip", true) -> GZIPInputStream(counting)
             encoding.equals("deflate", true) ->
@@ -862,7 +875,11 @@ object Http {
     }
 
     /** Counts the bytes actually pulled off the socket, so a short read can be detected. */
-    private class CountingStream(private val inner: java.io.InputStream) : java.io.InputStream() {
+    internal class CountingStream(
+        private val inner: java.io.InputStream,
+        private val limitMs: Long = Long.MAX_VALUE
+    ) : java.io.InputStream() {
+        private val from = System.nanoTime()
         @Volatile var count: Long = 0L
         override fun read(): Int {
             val b = inner.read()
@@ -872,6 +889,7 @@ object Http {
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             val n = inner.read(b, off, len)
             if (n > 0) count += n
+            if ((System.nanoTime() - from) / 1_000_000L > limitMs) throw java.io.IOException("took too long")
             return n
         }
         override fun available(): Int = inner.available()

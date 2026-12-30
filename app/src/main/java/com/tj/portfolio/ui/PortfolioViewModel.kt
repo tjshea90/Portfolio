@@ -89,7 +89,12 @@ data class Row(
      * once by [PortfolioViewModel] and never recomputed. 0.0 before it has been resolved -
      * see [sinceWatchedPct] for what that means on screen.
      */
-    val watchedBasePrice: Double = 0.0
+    val watchedBasePrice: Double = 0.0,
+    /**
+     * The quote is from an earlier session than the rest ([staleDayRule]): its day change is that
+     * session's, so no day figure is shown for it, and the total leaves it out as well (F20).
+     */
+    val staleDay: Boolean = false
 ) {
     val price: Double get() = quote?.price ?: 0.0
     val shares: Double get() = position?.shares ?: 0.0
@@ -1010,9 +1015,11 @@ internal fun dayTradingLiveDelay(
  * Yahoo symbols that print around the clock: crypto pairs ("BTC-USD" - a dash and a three-letter
  * currency, where a share class is one letter: "BRK-B"), currencies ("EURUSD=X"), futures ("ES=F").
  */
+private val PAIR = Regex("-[A-Z]{3}$")
+
 internal fun tradesAroundTheClock(symbol: String): Boolean {
     val s = symbol.uppercase()
-    return s.endsWith("=X") || s.endsWith("=F") || Regex("-[A-Z]{3}$").containsMatchIn(s)
+    return s.endsWith("=X") || s.endsWith("=F") || PAIR.containsMatchIn(s)
 }
 
 /**
@@ -2136,6 +2143,19 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     val feedLoading: StateFlow<Boolean> = _feedLoading.asStateFlow()
     private val _feedAt = MutableStateFlow(0L)
     val feedAt: StateFlow<Long> = _feedAt.asStateFlow()
+
+    /**
+     * WHEN A PASS LAST TRIED, apart from when one last SUCCEEDED (2026-12-30, F22). [_feedAt] is what
+     * the header calls "Updated", so it may only move when stories arrived - with no network it said
+     * "just now". These two set the pace instead, so a failing feed is still asked for once an
+     * interval and not on every tick. [feedPassAt] counts every pass, also one that only fetched the
+     * open stock's headlines; opening the Feed asks [feedTriedAt], which that pass does not move.
+     */
+    @Volatile private var feedTriedAt = 0L
+    @Volatile private var feedPassAt = 0L
+
+    /** The first screen counts as arriving: the app can start on the Feed (F22). */
+    @Volatile private var newsSeen = false
 
     /**
      * When SEC filings were last pulled on this device (Round 66).
@@ -3862,6 +3882,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 Fmt.shortDay(ledgerDay)
             else ""
 
+        val stale = staleDayRule(quotes.values)
         val rows = ArrayList<Row>()
         // A MAP, not `watch.any { }` inside the loop - `watch` is a List and the positions
         // loop would otherwise be quadratic in the number of tracked symbols. Keyed by symbol
@@ -3873,18 +3894,21 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             rows.add(
                 Row(
                     p.symbol, q?.name ?: "", p, q, false, w != null, label,
-                    watchedAt = w?.addedAt ?: 0L, watchedBasePrice = w?.addedPrice ?: 0.0
+                    watchedAt = w?.addedAt ?: 0L, watchedBasePrice = w?.addedPrice ?: 0.0,
+                    staleDay = q != null && stale(q)
                 )
             )
         }
+        val openSymbols = open.mapTo(HashSet()) { it.symbol }
         for (w in watch) {
-            if (open.any { it.symbol == w.symbol }) continue
+            if (w.symbol in openSymbols) continue
             val q = quotes[w.symbol]
             // `watched = true` by construction: this loop IS the watchlist.
             rows.add(
                 Row(
                     w.symbol, q?.name ?: "", null, q, true, true, label,
-                    watchedAt = w.addedAt, watchedBasePrice = w.addedPrice
+                    watchedAt = w.addedAt, watchedBasePrice = w.addedPrice,
+                    staleDay = q != null && stale(q)
                 )
             )
         }
@@ -3897,7 +3921,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
         val sorted = when (sortMode) {
             SORT_SYMBOL -> unique.sortedBy { it.symbol }
-            SORT_DAY -> unique.sortedByDescending { it.dayPct }
+            SORT_DAY -> unique.sortedWith(compareBy<Row> { it.staleDay }.thenByDescending { it.dayPct })
             SORT_TOTAL -> unique.sortedByDescending { it.totalPct }
             SORT_PRICE -> unique.sortedByDescending { it.price }
             else -> unique.sortedByDescending { it.value }
@@ -3909,7 +3933,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             txns = cachedTxnsDesc,
             totals = Ledger.totals(
                 cachedTxns, positions, quotes, cashOverrideOrNull(), cachedSums,
-                staleDay = staleDayRule(quotes.values)
+                staleDay = stale
             )
         )
     }
@@ -4433,7 +4457,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         if (com.tj.portfolio.net.MarketClock.phase() != com.tj.portfolio.net.MarketClock.Phase.CLOSED) {
             return false
         }
-        val wanted = symbolsToQuote()
+        // Crypto, currencies and futures go on after the close (F26). They say nothing about whether
+        // the rest is final; when nothing else is on screen the ordinary slow pass keeps going.
+        val wanted = symbolsToQuote().filterNot { tradesAroundTheClock(it) }
         if (wanted.isEmpty()) return false
         val quotes = _quotes.value
         // Any symbol with no quote at all is a reason to poll - that is the case where the
@@ -4471,7 +4497,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun setNewsVisible(visible: Boolean, detailSymbol: String? = null) {
         newsSymbol = detailSymbol?.uppercase()
-        val arriving = visible && !newsVisible
+        val arriving = visible && (!newsVisible || !newsSeen)
+        if (visible) newsSeen = true
         // Both transitions are captured BEFORE the flag moves, because both are about the
         // EDGE. `leaving` in particular: stamping on every call with `visible == false` would
         // push the grace window forward continuously while the user sits on another tab, so
@@ -4496,8 +4523,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         // transition INTO visible, only when what is held is already past the interval it
         // would have been refreshed on anyway, and `refreshFeed` has its own re-entry guard.
         if (arriving) {
-            val age = System.currentTimeMillis() - _feedAt.value
-            if (age > MarketClock.feedIntervalSecs() * 1000L) refreshFeed(includeInsider = false)
+            val age = System.currentTimeMillis() - maxOf(_feedAt.value, feedTriedAt)
+            if (age > MarketClock.feedIntervalSecs() * 1000L && online()) refreshFeed(includeInsider = false)
         }
         // STAMPED WHEN IT STOPS BEING VISIBLE, not when it starts. Stamping on the way IN
         // makes the grace window measure how long ago the user ARRIVED, so someone who reads
@@ -4683,6 +4710,21 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         filings = now - filingsAt >= INSIDER_REFRESH_SECS * 1000L
     )
 
+    /**
+     * The visible prices that move at night, alone (F26): once US prices were final nothing was
+     * asked any more, so BTC-USD stood still all weekend. One request, at the closed market's pace.
+     */
+    private fun refreshRoundTheClock() {
+        val syms = symbolsToQuote().filter { tradesAroundTheClock(it) }
+        if (syms.isEmpty() || _ui.value.loading) return
+        fgScope.launch {
+            val fetched = withContext(Dispatchers.IO) {
+                runCatching { MarketData.quotes(syms, finnhubKey()) }.getOrDefault(emptyList())
+            }
+            if (fetched.isNotEmpty()) { applyFetchedQuotes(fetched); reprice() }
+        }
+    }
+
     private fun startAuto() {
         autoJob?.cancel()
         if (refreshSecs() <= 0 || !foreground) return
@@ -4728,8 +4770,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 // ONE ANSWER PER TICK, used by both passes below. Asked once because it is a
                 // binder call and because the two passes should agree with each other.
                 val haveNetwork = online()
-                if (visibleScope != VisibleScope.None && !pricesAreFinal() && haveNetwork) {
-                    refresh()
+                if (visibleScope != VisibleScope.None && haveNetwork) {
+                    if (!pricesAreFinal()) refresh()
+                    else refreshRoundTheClock()
                 }
 
                 // The feed is gated on the network for the same reason the quotes are: with
@@ -4740,7 +4783,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 if (haveNetwork) {
                     val due = passDue(
                         now = System.currentTimeMillis(),
-                        feedAt = _feedAt.value,
+                        feedAt = maxOf(_feedAt.value, feedPassAt),
                         filingsAt = lastFilingsAt,
                         feedIntervalSecs = MarketClock.feedIntervalSecs()
                     )
@@ -4800,7 +4843,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 "one is on screen."
         }
         if (pricesAreFinal()) {
-            return "$phaseNow - prices are final for this session, so nothing is being " +
+            return if (symbolsToQuote().any { tradesAroundTheClock(it) })
+                "$phaseNow - prices are final for this session. Only prices that trade at night are updated."
+            else "$phaseNow - prices are final for this session, so nothing is being " +
                 "requested until the next one opens."
         }
         val secs = currentQuoteIntervalSecs()
@@ -7193,7 +7238,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Stamp only if this pass actually went to the network (sweep 3).
+     * Stamp only if this pass actually brought headlines (sweep 3; F22 of 2026-12-30: trying is
+     * not enough, see [feedTriedAt]).
      *
      * Once the feed pass could be GATED - fetching nothing for a screen nobody is on - an
      * unconditional stamp made `_feedAt` a lie twice over. It made the header say "Updated
@@ -7344,6 +7390,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 // made must never quietly do less than it used to.
                 val inGrace = System.currentTimeMillis() - newsVisibleAt < NEWS_VISIBLE_GRACE_MS
                 val feedDue = manual || newsVisible || inGrace
+                feedPassAt = System.currentTimeMillis()
+                if (feedDue) feedTriedAt = feedPassAt
                 val openSymbol = newsSymbol
                 val newsSymbols = when {
                     feedDue -> symbols
@@ -7434,7 +7482,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 // the other end.
                 publishAndCache(marketFirst + existingFilings + _feed.value,
                     toCache = marketFirst)
-                stampFeedAtIfFetched(feedDue)
+                stampFeedAtIfFetched(feedDue && marketFirst.isNotEmpty())
 
                 val freshNews = HashMap<String, List<NewsItem>>()
                 val perSymbol = java.util.Collections.synchronizedList(
@@ -7518,7 +7566,15 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 // stamping on that meant browsing stocks kept `_feedAt` permanently fresh
                 // while the seven market feeds were never pulled. Opening the Feed then saw
                 // "refreshed a minute ago" over headlines hours old.
-                stampFeedAtIfFetched(feedDue)
+                val brought = marketItems.isNotEmpty() || newsItems.isNotEmpty()
+                stampFeedAtIfFetched(feedDue && brought)
+                if (!brought && (manual || (_ui.value.manualRefresh && _ui.value.refreshSource == PULL_FEED))) {
+                    _toast.value = when {
+                        _feed.value.isEmpty() -> "Couldn't refresh the headlines. Check the connection and pull down again."
+                        _feedAt.value > 0 -> "Couldn't refresh. Showing saved headlines from ${Fmt.relative(_feedAt.value)}."
+                        else -> "Couldn't refresh. Showing saved headlines."
+                    }
+                }
 
                 // ---- stage 2: SEC filings, which are two business days behind by law and
                 // ride their own slow cadence, so they must never hold the headlines up

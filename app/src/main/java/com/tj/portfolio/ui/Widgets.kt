@@ -262,7 +262,7 @@ fun extendedPrice(q: com.tj.portfolio.data.Quote?): Double? {
 fun PriceBlock(row: Row, big: Boolean = false, modifier: Modifier = Modifier) {
     val q = row.quote
     val hasPrice = row.price > 0
-    val hasDay = hasPrice && (q?.prevClose ?: 0.0) > 0.0
+    val hasDay = hasPrice && (q?.prevClose ?: 0.0) > 0.0 && !row.staleDay
     val ext = extendedPrice(q)
     val isPre = q?.extLabel?.startsWith("Pre", true) == true
 
@@ -339,7 +339,7 @@ fun PriceBlock(row: Row, big: Boolean = false, modifier: Modifier = Modifier) {
                 label = if (extCell != null) "DURING MARKET HOURS" else null,
                 first = if (hasDay) Fmt.changeMoney(row.price, row.dayChange) else "--",
                 second = if (hasDay) Fmt.pctSignedBeside(row.dayPct, row.dayChange, row.price)
-                else "not available",
+                else if (row.staleDay) staleDayText(row) else "not available",
                 // THE BASELINE, SPELLED OUT. This is the piece TJ said was missing: the two
                 // columns are measured against DIFFERENT things - `dayChange` is
                 // `price - prevClose` while `extChange` is `extPrice - price` - and until now

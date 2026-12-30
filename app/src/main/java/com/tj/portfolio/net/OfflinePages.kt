@@ -33,9 +33,12 @@ object OfflinePages {
     fun worthFetching(url: String): Boolean {
         val u = url.trim()
         if (!u.startsWith("http://") && !u.startsWith("https://")) return false
-        val host = u.substringAfter("://").substringBefore('/').substringBefore('?').lowercase()
+        // Without a user name or a port, or "news.google.com:443" is not recognised (F21).
+        val authority = u.substringAfter("://").takeWhile { it != '/' && it != '?' && it != '#' }
+        val host = authority.substringAfterLast('@').substringBefore(':').lowercase()
+        if (host.isEmpty()) return false
         if (UNFETCHABLE_HOSTS.any { host == it || host.endsWith(".$it") }) return false
-        val path = u.substringAfter(host).lowercase().substringBefore('?')
+        val path = u.substringAfter("://").drop(authority.length).lowercase().substringBefore('?').substringBefore('#')
         if (path.endsWith(".pdf") || path.endsWith(".jpg") || path.endsWith(".png") ||
             path.endsWith(".mp4") || path.endsWith(".zip")
         ) return false

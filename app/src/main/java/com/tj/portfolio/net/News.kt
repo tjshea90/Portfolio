@@ -433,6 +433,24 @@ object News {
 
     // ---------------------------------------------------------------- parsing
 
+    /**
+     * The text of the element the parser stands on, tags inside it left out. `nextText()` throws at
+     * the first tag inside a title, and that ended the whole feed there (F21).
+     */
+    private fun readText(p: XmlPullParser): String {
+        val sb = StringBuilder()
+        var depth = 1
+        while (depth > 0) {
+            when (p.next()) {
+                XmlPullParser.TEXT -> sb.append(p.text)
+                XmlPullParser.START_TAG -> depth++
+                XmlPullParser.END_TAG -> depth--
+                XmlPullParser.END_DOCUMENT -> depth = 0
+            }
+        }
+        return sb.toString()
+    }
+
     private fun parseRss(symbol: String, xml: String, sourceLabel: String): List<NewsItem> {
         val items = ArrayList<NewsItem>()
         try {
@@ -449,22 +467,22 @@ object News {
                             inItem = true
                             title = ""; link = ""; pub = ""; desc = ""; src = ""
                         }
-                        "title" -> if (inItem) title = p.nextText().trim()
+                        "title" -> if (inItem) title = readText(p).trim()
                         "link" -> if (inItem) {
                             // RSS puts the URL in the element text; Atom puts it in href.
                             val href = p.getAttributeValue(null, "href")
                             if (!href.isNullOrBlank()) {
                                 if (link.isBlank()) link = href.trim()
                             } else {
-                                val t = runCatching { p.nextText().trim() }.getOrDefault("")
+                                val t = runCatching { readText(p).trim() }.getOrDefault("")
                                 if (t.isNotBlank() && link.isBlank()) link = t
                             }
                         }
                         "pubdate", "published", "updated" ->
-                            if (inItem && pub.isBlank()) pub = p.nextText().trim()
+                            if (inItem && pub.isBlank()) pub = readText(p).trim()
                         "description", "summary" ->
-                            if (inItem && desc.isBlank()) desc = p.nextText().trim()
-                        "source" -> if (inItem) src = p.nextText().trim()
+                            if (inItem && desc.isBlank()) desc = readText(p).trim()
+                        "source" -> if (inItem) src = readText(p).trim()
                     }
                     XmlPullParser.END_TAG ->
                         if ((p.name.equals("item", true) || p.name.equals("entry", true)) && inItem) {

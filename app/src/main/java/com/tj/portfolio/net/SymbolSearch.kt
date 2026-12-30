@@ -37,9 +37,10 @@ object SymbolSearch {
      * Bounded and access-ordered, so it is a fixed handful of kilobytes.
      */
     private const val MEMO_MAX = 48
+    private const val MEMO_TTL_MS = 30L * 60_000L
 
-    private val memo = object : LinkedHashMap<String, List<SearchHit>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SearchHit>>) =
+    private val memo = object : LinkedHashMap<String, Pair<Long, List<SearchHit>>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<SearchHit>>>) =
             size > MEMO_MAX
     }
 
@@ -47,7 +48,9 @@ object SymbolSearch {
         val term = q.trim()
         if (term.isEmpty()) return emptyList()
         val key = term.lowercase()
-        synchronized(memo) { memo[key] }?.let { return it }
+        synchronized(memo) { memo[key] }?.let { (at, hits) ->
+            if (System.currentTimeMillis() - at in 0..MEMO_TTL_MS) return hits
+        }
         val yahoo = yahoo(term)
         val out = when {
             yahoo.isNotEmpty() -> yahoo.distinctBy { it.symbol }
@@ -57,7 +60,7 @@ object SymbolSearch {
         // An empty result is NOT memoised: it is far more likely to mean "the request failed"
         // or "the user is halfway through typing" than "this term has no matches", and
         // remembering it would make a transient failure permanent for the session.
-        if (out.isNotEmpty()) synchronized(memo) { memo[key] = out }
+        if (out.isNotEmpty()) synchronized(memo) { memo[key] = System.currentTimeMillis() to out }
         return out
     }
 
@@ -71,16 +74,18 @@ object SymbolSearch {
      * through to the network path (which would come back empty in the sandbox, not match).
      */
     internal fun seedMemoForTest(term: String, hits: List<SearchHit>) {
-        synchronized(memo) { memo[term.trim().lowercase()] = hits }
+        synchronized(memo) { memo[term.trim().lowercase()] = System.currentTimeMillis() to hits }
     }
 
     private suspend fun yahoo(term: String): List<SearchHit> {
-        val r = Http.get(
-            "https://query2.finance.yahoo.com/v1/finance/search?q=" + MarketData.enc(term) +
+        suspend fun ask(host: String) = Http.get(
+            "https://$host.finance.yahoo.com/v1/finance/search?q=" + MarketData.enc(term) +
                 "&quotesCount=12&newsCount=0&listsCount=0",
             mapOf("Accept" to "application/json"),
             12000, conditionalKey = true
         )
+        // The other host when the first one fails, as every other Yahoo request here does (F21).
+        val r = ask("query2").let { if (it.ok) it else ask("query1") }
         if (!r.ok) return emptyList()
         return try {
             val arr = JSONObject(r.body).optJSONArray("quotes") ?: return emptyList()

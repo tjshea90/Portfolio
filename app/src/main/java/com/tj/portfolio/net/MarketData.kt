@@ -92,13 +92,14 @@ object MarketData {
         // A LOCAL, not a field on this object. `quotes` can be running for the portfolio and
         // for a detail screen at the same time, and a shared flag would let one pass suppress
         // the other's fallback - or keep suppressing it after the batch was disabled entirely.
-        var batchCooling = false
+        val cooling = HashSet<String>()
         if (!batchDisabled) {
             // Starts at the worst so the first chunk's outcome always wins; see [Batch].
             var verdict = Batch.COOLING
             for (chunk in wanted.chunked(BATCH_SIZE)) {
                 val (outcome, rows) = runCatching { batchYahoo(chunk) }
                     .getOrDefault(Batch.INCONCLUSIVE to emptyList())
+                if (outcome == Batch.COOLING) cooling.addAll(chunk)
                 // MAPPED BACK ONTO THE SYMBOL THE CALLER ASKED FOR. Yahoo normalises some
                 // tickers on the way out - "BRK.B" comes back as "BRK-B" - and keying the
                 // result by what Yahoo echoed meant the requested symbol still looked
@@ -124,7 +125,6 @@ object MarketData {
                 Batch.INCONCLUSIVE, Batch.COOLING -> Unit
                 Batch.FAILED -> batchFailures.incrementAndGet()
             }
-            batchCooling = verdict == Batch.COOLING
         }
 
         // Whatever the batch could not supply falls back to the per-symbol chain.
@@ -167,8 +167,9 @@ object MarketData {
         //
         // A REAL batch failure still falls back - that is what the fallback is for.
         val missing =
-            if (batchCooling) emptyList()
-            else wanted.filter { it !in got && !fallbackRetry.blocked(it) }
+            // Per group of 50 (F23): one group's pause sent each of its own symbols out one by one
+            // as long as any other group had answered.
+            wanted.filter { it !in got && it !in cooling && !fallbackRetry.blocked(it) }
         if (missing.isNotEmpty()) {
             val gate = kotlinx.coroutines.sync.Semaphore(com.tj.portfolio.util.DeviceProfile.parallel(FALLBACK_PARALLELISM))
             missing.map { sym ->
@@ -564,8 +565,16 @@ object MarketData {
 
     // ---------------------------------------------------------------- Stooq
 
+    /** Stooq's name for a US ticker ("brk-b", not "brk.b"), or null for what it does not carry (F23). */
+    internal fun stooqSymbol(symbol: String): String? {
+        val s = symbol.uppercase()
+        if ('=' in s || '^' in s || s.endsWith("-USD")) return null
+        return s.replace('.', '-').replace('/', '-').lowercase()
+    }
+
     private suspend fun stooq(symbol: String): Quote? {
-        val r = Http.get("https://stooq.com/q/l/?s=" + enc(symbol.lowercase()) + ".us&f=sd2t2ohlcv&h&e=csv")
+        val name = stooqSymbol(symbol) ?: return null
+        val r = Http.get("https://stooq.com/q/l/?s=" + enc(name) + ".us&f=sd2t2ohlcv&h&e=csv")
         if (!r.ok) return null
         return try {
             val lines = r.body.trim().lines()
