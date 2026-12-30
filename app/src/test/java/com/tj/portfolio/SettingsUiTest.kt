@@ -66,7 +66,7 @@ class SettingsUiTest {
         // Typed just before the restore, so its 400 ms are not over when the file is read.
         rule.onNode(hasText("90")).performScrollTo().performTextReplacement("120")
         var done = false
-        vm.restoreAsync(backup, replace = false) { done = true }
+        vm.restoreAsync(backup, replace = true) { done = true }
         rule.waitUntil(10_000) { ShadowLooper.idleMainLooper(); done && vm.restoreEpoch.value > 0 }
         rule.waitForIdle()
         rule.onNodeWithText("Average cost").assertExists()
