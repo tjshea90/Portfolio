@@ -21,7 +21,7 @@ Every claim was checked in the code first. None was skipped. Nothing here was ru
 | F15 | BUILT | f5f39197 | leveraged "ultra" funds out, far-off spreads, target fields merged, names of funds not ranked |
 | F16 | BUILT | f5f39197 | age of a price target, marks, share classes such as BRK-B in; preferreds, warrants and units still kept out by a pattern |
 | F17 | BUILT | f5f39197 | live loop stops, refused plans cleaned, bad bars refused |
-| F18 | BUILT | @HELPER | an after-hours chart from an earlier night is not final; the disk copy is read during a retry pause |
+| F18 | BUILT | 8aee9399 | an after-hours chart from an earlier night is not final; the disk copy is read during a retry pause |
 | F19 | BUILT | fa3ecf8c | the "since added" price belongs to its own watch entry |
 | F20 | BUILT | f5f39197, aceaba55 | no old day figure under "today"; the second part keeps a mutual fund a fund when a fallback source answers |
 | F21 | BUILT | f5f39197 | whole feeds, second search host, reader reload and messages |
@@ -46,9 +46,9 @@ Every claim was checked in the code first. None was skipped. Nothing here was ru
 | F40 | BUILT | f5f39197 | Size, Today, Total, Over time |
 | F41 | BUILT | f5f39197 | remembers broker and place, refreshes on return |
 | F42 | BUILT | f5f39197 | "In your Public account" on the stock page |
-| F43 | BUILT | @HELPER | `txnsFor` and a spare value in Insider removed, one accession pattern, preview library only in debug builds. Kept: PublicState.loaded (the stock page reads it) and Keys.WATCH_SORT (a merge test uses it). `ago()` had already gone with F39 |
+| F43 | BUILT | 8aee9399 | `txnsFor` and a spare value in Insider removed, one accession pattern, preview library only in debug builds. Kept: PublicState.loaded (the stock page reads it) and Keys.WATCH_SORT (a merge test uses it). `ago()` had already gone with F39 |
 | F44 | BUILT | 57d9b94e | helper scripts report failed copies and commits |
-| F45 | BUILT | @HELPER | `TabletSizeUiTest`: stock row, summary, Public, Settings with seven-figure amounts; nothing cut off |
+| F45 | BUILT | 8aee9399 | `TabletSizeUiTest`: stock row, summary, Public, Settings with seven-figure amounts; nothing cut off |
 
 The commit is the checkpoint that closes the work; the autosave commits before it hold the steps.
 
