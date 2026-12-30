@@ -109,7 +109,7 @@ object AdBlock {
         if (!(scheme.startsWith("http") || scheme.isEmpty())) return null
         var start = schemeEnd + 2
         // strip any userinfo
-        val slash = url.indexOf('/', start).let { if (it < 0) url.length else it }
+        val slash = url.indexOfAny(charArrayOf('/', '?', '#'), start).let { if (it < 0) url.length else it }
         val at = url.lastIndexOf('@', slash - 1)
         if (at in start until slash) start = at + 1
         var end = slash

@@ -58,9 +58,9 @@ object ChartFeed {
             val url = url(host, symbol, range)
             // Shared for a few seconds with the other consumers of the same url - see
             // [RecentBodies] (N-1): Yahoo sends no validator here, so a repeat is a full download.
-            RecentBodies.get(url)?.let { body ->
+            RecentBodies.getStamped(url)?.let { (at, body) ->
                 runCatching { parse(symbol, range, body) }.getOrNull()
-                    ?.takeIf { !it.isEmpty }?.let { return it }
+                    ?.takeIf { !it.isEmpty }?.let { return it.copy(fetched = at) }
             }
             val r = Http.get(url, mapOf("Accept" to "application/json"))
             if (r.throttledLocally) continue
@@ -132,7 +132,7 @@ object ChartFeed {
             // NEVER READ A GAP AS ZERO. Yahoo nulls a candle with no trades in it, and a 0.0
             // in a price series drags the whole y-axis to the floor and paints a cliff that
             // never happened.
-            if (v.isNaN() || v <= 0.0) continue
+            if (!v.isFinite() || v <= 0.0) continue
             val t = ts.optLong(i, 0L)
             if (t <= 0L) continue
             val inRegular = regular.any { t >= it.first && t < it.second }
@@ -298,7 +298,7 @@ object ChartFeed {
         for (i in 0 until n) {
             if (closes.isNull(i)) continue
             val v = closes.optDouble(i, Double.NaN)
-            if (v.isNaN() || v <= 0.0) continue
+            if (!v.isFinite() || v <= 0.0) continue
             val t = ts.optLong(i, 0L)
             if (t <= 0L || t >= startT) continue
             if (regular.none { t >= it.first && t < it.second }) continue

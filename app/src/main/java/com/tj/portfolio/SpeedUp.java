@@ -15,7 +15,6 @@ import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -112,8 +111,8 @@ final class SpeedUp {
     }
 
     /**
-     * For a receiver of MY_PACKAGE_REPLACED (pending = goAsync()): compiles in the background, then tells {@code then} (in that background
-     * thread, the broadcast still open) whether it was compiled just now, which means that this process, started before that, still runs the
+     * For a receiver of MY_PACKAGE_REPLACED (pending = goAsync()): compiles in the background, gives the broadcast back, then tells
+     * {@code then} (on the main thread) whether it was compiled just now, which means that this process, started before that, still runs the
      * slow code and may end when it is {@link #unused}. The broadcast is given back after 45 s at the latest (Android allows 60); the compile
      * itself runs in Android's own process and goes on.
      */
@@ -136,12 +135,14 @@ final class SpeedUp {
             } catch (RuntimeException e) {
                 Log.w(TAG, "not compiled: " + e);
             }
-            try {
-                then.accept(compiled);
-            } finally {
+            boolean fast = compiled;
+            // The broadcast first, then whatever ends the process: Android must not see it die in the middle of one. On the main
+            // thread, a moment later, so that a screen opened just now has been seen (F24).
+            main.post(() -> {
                 main.removeCallbacks(close);
                 close.run();
-            }
+                main.postDelayed(() -> then.accept(fast), 500L);
+            });
         }, "speed-up").start();
     }
 
@@ -212,23 +213,48 @@ final class SpeedUp {
     }
 
     private static String compile(String pkg, String how) {
+        return how + ": " + exec(120_000L, "/system/bin/cmd", "package", "compile", "-m", how, "-f", pkg);
+    }
+
+    /**
+     * What a command said. It has limitMs from its start; then it is ended. Its output is read beside that: read first, a command that never
+     * ends would never reach the limit, and hold the lock of {@link #run} for ever.
+     */
+    static String exec(long limitMs, String... command) {
         java.lang.Process p = null;
         try {
-            p = new ProcessBuilder("/system/bin/cmd", "package", "compile", "-m", how, "-f", pkg).redirectErrorStream(true).start();
+            p = new ProcessBuilder(command).redirectErrorStream(true).start();
             p.getOutputStream().close();
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            copy(p.getInputStream(), b);
-            boolean ended = p.waitFor(5, TimeUnit.SECONDS);
-            String s = b.toString().trim();
-            return how + ": " + (s.length() > 200 ? s.substring(0, 200) : s) + (ended ? "" : " (still running)");
+            InputStream in = p.getInputStream();
+            StringBuffer said = new StringBuffer();
+            Thread reader = new Thread(() -> {
+                byte[] b = new byte[1024];
+                try {
+                    for (int n = in.read(b); n > 0; n = in.read(b)) {
+                        if (said.length() < 200) {
+                            said.append(new String(b, 0, n));
+                        }
+                    }
+                } catch (IOException e) {
+                    // ended with the command
+                }
+            }, "speed-up-output");
+            reader.setDaemon(true);
+            reader.start();
+            boolean ended = p.waitFor(limitMs, TimeUnit.MILLISECONDS);
+            if (ended) {
+                reader.join(1000L);
+            }
+            String s = said.toString().trim();
+            return (s.length() > 200 ? s.substring(0, 200) : s) + (ended ? "" : " (ended after " + limitMs / 1000 + " s)");
         } catch (IOException | RuntimeException e) {
-            return how + ": " + e;
+            return e.toString();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return how + ": interrupted";
+            return "interrupted";
         } finally {
             if (p != null) {
-                p.destroy();
+                p.destroyForcibly();
             }
         }
     }
