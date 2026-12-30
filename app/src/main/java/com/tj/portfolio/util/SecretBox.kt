@@ -14,6 +14,9 @@ import javax.crypto.spec.GCMParameterSpec
  * kept in the settings table is useless without this device's key. Both calls return null
  * rather than throwing: some boards' Keystores misbehave, and the caller then keeps the secret
  * in memory for the session only instead of writing it in the clear.
+ *
+ * [encrypt] and [decrypt] are synchronized: [key] checks then generates, so two first uses at
+ * once would each make a key and the second would replace the first's.
  */
 object SecretBox {
     private const val ALIAS = "portfolio_public_v1"
@@ -37,6 +40,7 @@ object SecretBox {
     }
 
     /** base64(iv + ciphertext), or null if the Keystore cannot be used. */
+    @Synchronized
     fun encrypt(plain: String): String? = try {
         val c = Cipher.getInstance(TRANSFORM)
         c.init(Cipher.ENCRYPT_MODE, key())
@@ -44,6 +48,7 @@ object SecretBox {
     } catch (e: Throwable) { null }
 
     /** The original text, or null for anything that does not decrypt (e.g. after a restore). */
+    @Synchronized
     fun decrypt(box: String): String? = try {
         val raw = Base64.decode(box, Base64.NO_WRAP)
         val c = Cipher.getInstance(TRANSFORM)

@@ -486,7 +486,7 @@ object Explain {
                 "away from the price entirely and stops being informative.",
             read = { c ->
                 val p = c.price
-                if (p > 0) {
+                if (p > 0 && c.v > 0) {
                     "Each share is backed by ${Fmt.price(c.v)} of accounting net worth, " +
                         "against a share price of ${Fmt.price(p)} - a price-to-book of " +
                         "${x(p / c.v)}." to Verdict.NEUTRAL
@@ -702,7 +702,7 @@ object Explain {
                 "shareholders, and this is the figure that reveals it.",
             read = { c ->
                 val p = c.price
-                val ps = if (p > 0) " At ${Fmt.price(p)} a share, that is a price-to-sales of " +
+                val ps = if (p > 0 && c.v > 0) " At ${Fmt.price(p)} a share, that is a price-to-sales of " +
                     "${x(p / c.v)}." else ""
                 "Each share represents ${Fmt.price(c.v)} of annual revenue.$ps" to Verdict.NEUTRAL
             }
@@ -1187,7 +1187,7 @@ object Explain {
                 "dividend payer.",
             read = { c ->
                 val now = c.other("dividendYield")
-                val cmp = if (now != null && now > 0) {
+                val cmp = if (now != null && now > 0 && c.v > 0) {
                     val a = c.v / 100.0
                     when {
                         now > a * 1.2 -> " Today's ${pf(now)} is higher, so the shares are " +
@@ -1482,7 +1482,7 @@ object Explain {
                 "there is.",
             read = { c ->
                 val p = c.price
-                if (p <= 0) "The 52-week high is ${Fmt.price(c.v)}." to Verdict.NEUTRAL
+                if (p <= 0 || c.v <= 0) "The 52-week high is ${Fmt.price(c.v)}." to Verdict.NEUTRAL
                 else {
                     val off = (c.v - p) / c.v
                     when {
@@ -1529,7 +1529,7 @@ object Explain {
                 "you which - the growth, margin and debt figures can.",
             read = { c ->
                 val p = c.price
-                if (p <= 0) "The 52-week low is ${Fmt.price(c.v)}." to Verdict.NEUTRAL
+                if (p <= 0 || c.v <= 0) "The 52-week low is ${Fmt.price(c.v)}." to Verdict.NEUTRAL
                 else {
                     val up = (p - c.v) / c.v
                     // The mirror of the 52-week high, and the same reason - see the note
@@ -1561,7 +1561,7 @@ object Explain {
                 "not a valuation tool, and using them to judge a business is a category error.",
             read = { c ->
                 val p = c.price
-                if (p <= 0) "The 50-day average price is ${Fmt.price(c.v)}." to Verdict.NEUTRAL
+                if (p <= 0 || c.v <= 0) "The 50-day average price is ${Fmt.price(c.v)}." to Verdict.NEUTRAL
                 else {
                     val d = (p - c.v) / c.v
                     if (d >= 0) "At ${Fmt.price(p)} the stock is ${pf(d)} ABOVE its 50-day " +
@@ -1592,7 +1592,7 @@ object Explain {
                     else " The 50-day average is below the 200-day, which trend followers read " +
                         "as a downtrend."
                 } else ""
-                if (p <= 0) "The 200-day average price is ${Fmt.price(c.v)}.$cross" to Verdict.NEUTRAL
+                if (p <= 0 || c.v <= 0) "The 200-day average price is ${Fmt.price(c.v)}.$cross" to Verdict.NEUTRAL
                 else {
                     val d = (p - c.v) / c.v
                     val s = if (d >= 0) "At ${Fmt.price(p)} the stock is ${pf(d)} above its " +
