@@ -222,4 +222,39 @@ class RetryBackoffTest {
         assertTrue("a 30s window means the streak was forgotten", c.blocked("Y", last + 31_000L))
         assertFalse(c.blocked("Y", last + 241_000L))
     }
+
+    /**
+     * F18: memory was released (the charts and the "disk was read" marks are empty) while a
+     * chart's fetch is backing off. The copy on disk comes back, and nothing is fetched.
+     */
+    @Test
+    fun `a blocked chart still comes back from disk`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        app.deleteDatabase(com.tj.portfolio.data.Db.DB_NAME)
+        val old = System.currentTimeMillis() - 3 * 86_400_000L
+        com.tj.portfolio.data.Db(app).cacheChart(com.tj.portfolio.data.ChartSeries(
+            "ZZZZ", com.tj.portfolio.data.ChartRange.Y1,
+            listOf(com.tj.portfolio.data.ChartPoint(1, 1.0), com.tj.portfolio.data.ChartPoint(2, 2.0)),
+            fetched = old))
+        val vm = com.tj.portfolio.ui.PortfolioViewModel(app)
+        fun settle() {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(120)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        }
+        settle()
+        val retry = vm.javaClass.getDeclaredField("chartRetry").apply { isAccessible = true }.get(vm) as RetryClock
+        val key = vm.chartKey("ZZZZ", com.tj.portfolio.data.ChartRange.Y1)
+        retry.failure(key)
+
+        val job = vm.loadChart("ZZZZ", com.tj.portfolio.data.ChartRange.Y1)
+        var n = 0
+        while (job?.isCompleted == false && n++ < 50) settle()
+
+        assertEquals(old, vm.charts.value[key]?.fetched)
+        // A fetch would have recorded a second failure, whose window is 60s rather than 30s.
+        assertFalse("it was fetched while blocked", retry.blocked(key, System.currentTimeMillis() + 45_000L))
+        // With the disk read done, a blocked key is answered without a coroutine again.
+        assertEquals(null, vm.loadChart("ZZZZ", com.tj.portfolio.data.ChartRange.Y1))
+        app.deleteDatabase(com.tj.portfolio.data.Db.DB_NAME)
+    }
 }
