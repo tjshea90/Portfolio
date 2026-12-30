@@ -48,6 +48,18 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
          */
         fun duplicateTolerance(quantity: Double, amount: Double): Double =
             maxOf(0.02, kotlin.math.abs(quantity) * 0.005 + 0.01, kotlin.math.abs(amount) * 0.0001)
+
+        /**
+         * The loose "is this the same trade read twice" test behind [findDuplicateId]: same share
+         * count, and amounts within [duplicateTolerance] - or, for a trade in shares, within a
+         * dollar: a second read of the same screenshot can disagree by that much. A FLAT dollar,
+         * not a share of the trade (A-3).
+         */
+        fun looksLikeSameTrade(storedQty: Double, storedAbsAmt: Double, qty: Double, absAmt: Double): Boolean {
+            if (kotlin.math.abs(storedQty - kotlin.math.abs(qty)) >= 0.0001) return false
+            val off = kotlin.math.abs(storedAbsAmt - absAmt)
+            return off <= duplicateTolerance(qty, absAmt) || (storedQty > 0 && off <= 1.0)
+        }
         // 4: adds `dayTradingLog`. A v3 file simply has no such key and restores exactly as
         // it always did - the restore loop reads an absent array as empty.
         const val BACKUP_VERSION = 4
@@ -929,7 +941,8 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             put("min_date", minDate); put("max_date", maxDate)
             put("source", source)
         }
-        writableDatabase.insert("imports", null, cv)
+        // insertOrThrow, like [insertTxn]: `insert` swallows a failed write and returns -1.
+        writableDatabase.insertOrThrow("imports", null, cv)
     }
 
     data class ImportLog(
@@ -1013,6 +1026,41 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
     fun deleteTxn(id: Long) = writableDatabase.delete("txns", "id=?", arrayOf(id.toString()))
 
     fun deleteAllTxns() = writableDatabase.delete("txns", null, null)
+
+    /**
+     * Everything the user entered about one symbol - rows, manual override, watchlist entry - as
+     * ONE transaction (F3): all of it goes or none does. Returns how many transactions went.
+     */
+    fun deleteSymbolAll(symbol: String): Int {
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            val n = deleteTxnsForSymbol(symbol)
+            clearOverride(symbol)
+            removeWatch(symbol)
+            w.setTransactionSuccessful()
+            return n
+        } finally { w.endTransaction() }
+    }
+
+    /**
+     * The whole ledger and its manual overrides, as one transaction, with the "how many rows
+     * should be here" mark reset in the same commit - a crash between separate writes left an
+     * empty ledger that the app then reported as missing data (F3).
+     */
+    fun wipeLedger() {
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            deleteAllTxns()
+            clearAllOverrides()
+            writeSetting(w, Keys.LAST_TXN_COUNT, "0")   // not `set` - see [writeSetting]
+            w.setTransactionSuccessful()
+        } finally {
+            w.endTransaction()
+            invalidateSettings()
+        }
+    }
 
     /**
      * Every transaction for one symbol, in a single indexed DELETE.
@@ -1099,9 +1147,8 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
     fun findDuplicateId(t: Txn, exclude: Set<Long> = emptySet()): Long? {
         val sym = (t.symbol ?: "").uppercase()
         val dayStart = startOfDay(t.date)
-        val dayEnd = dayStart + 86_400_000L
+        val dayEnd = startOfNextDay(dayStart)
         val amt = kotlin.math.abs(t.amount)
-        val tol = duplicateTolerance(t.quantity, amt)
 
         // `IFNULL(symbol,'')=?` MADE `idx_txn_symbol` UNUSABLE. Wrapping an indexed column in
         // a function forces SQLite to evaluate it for every row, so this was a full table
@@ -1124,16 +1171,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
                 val id = c.getLong(0)
                 // ONE STORED ROW CAN ABSORB ONE FILE ROW, NOT MANY (Round 66 audit, CRX-2).
                 if (id in exclude) continue
-                val q = c.getDouble(1)
-                val a = kotlin.math.abs(c.getDouble(2))
-                val sameQty = kotlin.math.abs(q - kotlin.math.abs(t.quantity)) < 0.0001
-                val sameAmt = kotlin.math.abs(a - amt) <= tol
-                if (sameQty && sameAmt) return id
-                // a share-count match on the same day for the same symbol is already a
-                // strong signal; accept it when the amounts are within a dollar - a second
-                // read of the same screenshot can disagree by that much. A FLAT dollar, not a
-                // share of the trade: see [duplicateTolerance] (A-3).
-                if (sameQty && q > 0 && kotlin.math.abs(a - amt) <= 1.0) return id
+                if (looksLikeSameTrade(c.getDouble(1), kotlin.math.abs(c.getDouble(2)), t.quantity, amt)) return id
             }
         }
         return null
@@ -1171,6 +1209,14 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             }
         }
         return null
+    }
+
+    /** The next local midnight - a calendar step, because two days a year are not 24 hours (F2). */
+    private fun startOfNextDay(dayStart: Long): Long {
+        val c = java.util.Calendar.getInstance()
+        c.timeInMillis = dayStart
+        c.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return c.timeInMillis
     }
 
     private fun startOfDay(ms: Long): Long {
@@ -1384,8 +1430,11 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         val db = writableDatabase
         var added = 0
         db.beginTransaction()
+        // Closed in the `finally`: both used to stay open for the garbage collector to find (F4).
+        var ins: android.database.sqlite.SQLiteStatement? = null
+        var upd: android.database.sqlite.SQLiteStatement? = null
         try {
-            val ins = db.compileStatement(
+            ins = db.compileStatement(
                 "INSERT OR IGNORE INTO news_cache" +
                     "(id,kind,symbol,title,detail,url,source,published,owned,uid,summary,first_seen)" +
                     " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
@@ -1397,7 +1446,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             // already on file with a blank one. `COALESCE(NULLIF(?, ''), summary)` writes the
             // new summary only when there is one, so a later pass from a source that supplies
             // no blurb cannot erase a blurb an earlier pass found.
-            val upd = db.compileStatement(
+            upd = db.compileStatement(
                 "UPDATE news_cache SET owned=?, summary=COALESCE(NULLIF(?, ''), summary) " +
                     "WHERE id=?"
             )
@@ -1427,8 +1476,12 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             db.setTransactionSuccessful()
         } catch (e: Exception) {
             // A cache is never worth crashing over; the feed still has its in-memory copy.
+            added = 0   // the transaction rolls back, so nothing was added
         } finally {
-            runCatching { db.endTransaction() }
+            runCatching { ins?.close() }
+            runCatching { upd?.close() }
+            // The COMMIT itself can fail on a full disk; that adds nothing either.
+            if (runCatching { db.endTransaction() }.isFailure) added = 0
         }
         return added
     }
@@ -1746,11 +1799,12 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         return out
     }
 
-    fun addWatch(symbol: String) {
+    /** True when a row was added, false when the symbol was already there. */
+    fun addWatch(symbol: String): Boolean {
         val cv = ContentValues().apply {
             put("symbol", symbol.uppercase()); put("added", System.currentTimeMillis())
         }
-        writableDatabase.insertWithOnConflict("watchlist", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        return writableDatabase.insertWithOnConflict("watchlist", null, cv, SQLiteDatabase.CONFLICT_IGNORE) >= 0
     }
 
     /**
@@ -1760,25 +1814,30 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
      * bug this closes). `CONFLICT_IGNORE` matches [addWatch]: a symbol already on the
      * watchlist keeps its own anchor rather than adopting the backup's.
      */
-    fun addWatchWithAnchor(symbol: String, addedAt: Long, addedPrice: Double) {
+    fun addWatchWithAnchor(symbol: String, addedAt: Long, addedPrice: Double): Boolean {
         val cv = ContentValues().apply {
             put("symbol", symbol.uppercase())
             put("added", if (addedAt > 0) addedAt else System.currentTimeMillis())
             put("added_price", if (addedPrice.isFinite() && addedPrice > 0) addedPrice else 0.0)
         }
-        writableDatabase.insertWithOnConflict("watchlist", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        return writableDatabase.insertWithOnConflict("watchlist", null, cv, SQLiteDatabase.CONFLICT_IGNORE) >= 0
     }
 
     /**
      * Writes the resolved %-since-added baseline close, ONCE. [PortfolioViewModel] never
      * calls this a second time for a symbol whose `added_price` is already set - see its own
-     * resolution function - but the update is a plain overwrite rather than a conditional one
-     * so a resolution mistakenly re-run is idempotent rather than compounding.
+     * resolution function - and the update itself refuses to: it only fills an EMPTY anchor, and
+     * only on the very entry the lookup was started for. A symbol removed and added again while
+     * its price was being looked up is a new entry with a new [addedAt], and used to be given the
+     * old one's close (F19).
      */
-    fun setWatchBaseline(symbol: String, price: Double) {
+    fun setWatchBaseline(symbol: String, addedAt: Long, price: Double) {
         if (!price.isFinite() || price <= 0) return
         val cv = ContentValues().apply { put("added_price", price) }
-        writableDatabase.update("watchlist", cv, "symbol=?", arrayOf(symbol.uppercase()))
+        writableDatabase.update(
+            "watchlist", cv, "symbol=? AND added=? AND IFNULL(added_price,0)<=0",
+            arrayOf(symbol.uppercase(), addedAt.toString())
+        )
     }
 
     fun removeWatch(symbol: String) =
@@ -2026,10 +2085,36 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
      * Read straight from the database at the moment of the call, so it is always current.
      */
     fun exportJson(): String {
-        val txns = allTxns()
-        val ovs = overrides().values.toList()
-        val watch = watchlistEntries()
-        val imps = allImports()
+        // ALL READS IN ONE TRANSACTION (F3), so the file is one state of the database: read one
+        // table after another, a write landing in between gave a backup holding half of it.
+        val txns: List<Txn>
+        val ovs: List<Override>
+        val watch: List<WatchEntry>
+        val imps: List<ImportLog>
+        val dtRows: List<DayTradingLogEntry>
+        val st = JSONObject()
+        val rdb = writableDatabase
+        rdb.beginTransactionNonExclusive()
+        try {
+            txns = allTxns()
+            ovs = overrides().values.toList()
+            watch = watchlistEntries()
+            imps = allImports()
+            dtRows = dayTradingLog()
+            rdb.rawQuery("SELECT k,v FROM settings", null).use { c ->
+                while (c.moveToNext()) {
+                    val k = c.getString(0)
+                    if (isSecret(k)) continue // never export API keys
+                    // Nor derived market data. The Research payload is up to a couple of hundred
+                    // KB of screener output that is stale within the hour and rebuilt with one
+                    // pull - carrying it into a backup would multiply the size of the file that
+                    // matters (the transactions) for something worth nothing on restore.
+                    if (isDerivedCache(k)) continue
+                    st.put(k, c.getString(1) ?: "")
+                }
+            }
+            rdb.setTransactionSuccessful()
+        } finally { rdb.endTransaction() }
 
         val root = JSONObject()
         root.put("format", BACKUP_FORMAT)
@@ -2076,19 +2161,6 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         }
         root.put("watchlist", wl)
 
-        val st = JSONObject()
-        readableDatabase.rawQuery("SELECT k,v FROM settings", null).use { c ->
-            while (c.moveToNext()) {
-                val k = c.getString(0)
-                if (isSecret(k)) continue // never export API keys
-                // Nor derived market data. The Research payload is up to a couple of hundred
-                // KB of screener output that is stale within the hour and rebuilt with one
-                // pull - carrying it into a backup would multiply the size of the file that
-                // matters (the transactions) for something worth nothing on restore.
-                if (isDerivedCache(k)) continue
-                st.put(k, c.getString(1) ?: "")
-            }
-        }
         root.put("settings", st)
 
         val im = JSONArray()
@@ -2114,7 +2186,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         // answers "does this system actually work" is gone with it, permanently. Tj's
         // requirement for this table was to "record and track each and every one" of them.
         val dt = JSONArray()
-        for (e in dayTradingLog()) {
+        for (e in dtRows) {
             dt.put(JSONObject().apply {
                 put("symbol", e.symbol); put("tradingDay", e.tradingDay)
                 put("recordedAt", e.recordedAt); put("setup", e.setup)
@@ -2159,7 +2231,9 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         val dayTrading: Int = 0,
         val replaced: Boolean = false,
         val error: String? = null,
-        val warning: String? = null
+        val warning: String? = null,
+        /** Merge only: rows skipped on the LOOSE screenshot match, not an exact one (F2). */
+        val nearIdentical: Int = 0
     ) {
         fun summary(): String = error ?: buildString {
             append(if (replaced) "Replaced with " else "Merged ")
@@ -2172,6 +2246,9 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             if (imports > 0) append(", ").append(imports).append(" import record(s)")
             if (dayTrading > 0)
                 append(", ").append(dayTrading).append(" day-trading record(s)")
+            if (nearIdentical > 0) append(". ").append(nearIdentical)
+                .append(if (nearIdentical == 1) " near-identical row was" else " near-identical rows were")
+                .append(" not added again")
             if (warning != null) append(". ").append(warning)
         }
     }
@@ -2213,126 +2290,141 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             )
         }
 
+        // ---- READ THE WHOLE FILE BEFORE TOUCHING THE DATABASE (F1). Everything that could make
+        // this file unfit to replace good data is known here, while nothing has been deleted.
+        val counts = root.optJSONObject("counts")
+        val problems = ArrayList<String>()   // Merge skips such a row; Replace refuses the file
+
+        val fileTxns = ArrayList<Txn>()
+        val arr = txnArr ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val type = o.optString("type").uppercase()
+            if (type !in TxnType.ALL) continue
+            // NOTE: optString on a JSON null returns the literal string "null" in
+            // org.json, which used to turn cash rows into a phantom "NULL" symbol.
+            val sym = if (o.isNull("symbol")) null
+            else o.optString("symbol").trim().ifBlank { null }?.takeIf { !it.equals("null", true) }
+            try {
+                fileTxns += Txn(
+                    type = type,
+                    symbol = sym,
+                    // FINITE NUMBERS ONLY (A-8, F1): a price that is not a number used to become
+                    // 0 without a word - a wrong trade in place of a missing one.
+                    quantity = strictNumber(o, "quantity"),
+                    price = strictNumber(o, "price"),
+                    amount = strictNumber(o, "amount"),
+                    fees = strictNumber(o, "fees"),
+                    date = strictNumber(o, "date").toLong(),
+                    note = if (o.isNull("note")) null else o.optString("note").ifBlank { null },
+                    source = o.optString("source", "RESTORE").ifBlank { "RESTORE" }
+                )
+            } catch (e: BadNumber) {
+                problems += "transaction ${i + 1} (${listOfNotNull(type, sym).joinToString(" ")}): ${e.key}"
+            }
+        }
+
+        // NULL MEANS THE FILE HAS NO SUCH SECTION AT ALL, which is not the same as an empty one.
+        val ovArr = root.optJSONArray("overrides")
+        val fileOvs = ovArr?.let { a ->
+            val out = ArrayList<Override>()
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val sym = o.optString("symbol").trim()
+                if (sym.isBlank() || o.isNull("symbol")) continue
+                // A NaN override propagates straight into the cost basis, and from there into
+                // every portfolio total. Only finite values are accepted.
+                try {
+                    out += Override(
+                        sym,
+                        if (o.isNull("avgCost")) null else strictNumber(o, "avgCost"),
+                        if (o.isNull("shares")) null else strictNumber(o, "shares")
+                    )
+                } catch (e: BadNumber) {
+                    problems += "position edit $sym: ${e.key}"
+                }
+            }
+            out
+        }
+
+        val wlArr = root.optJSONArray("watchlist")
+        // Backup v3 writes objects (`{symbol, added, addedPrice}`, see [exportJson]); an older
+        // backup file is still a bare string array. `added` 0 = "not known, stamp it now".
+        val fileWatch = wlArr?.let { a ->
+            val out = ArrayList<WatchEntry>()
+            for (i in 0 until a.length()) when (val entry = a.opt(i)) {
+                is JSONObject -> entry.optString("symbol").trim()
+                    .takeIf { it.isNotBlank() && !entry.isNull("symbol") }
+                    ?.let { out += WatchEntry(it, entry.optLong("added", 0L), entry.optDouble("addedPrice", 0.0)) }
+                is String -> entry.trim().takeIf { it.isNotBlank() }?.let { out += WatchEntry(it, 0L, 0.0) }
+                else -> {}
+            }
+            out
+        }
+        val imArr = root.optJSONArray("imports")
+        val importsRead = imArr?.let { a -> (0 until a.length()).count { a.optJSONObject(it) != null } }
+
+        if (replace) {
+            if (problems.isNotEmpty()) return RestoreResult(
+                error = "This backup is damaged: a number could not be read in ${problems.first()}" +
+                    (if (problems.size > 1) " (and ${problems.size - 1} more)" else "") +
+                    ". Nothing was changed."
+            )
+            // The manifest check for every section a Replace is about to clear. The transactions'
+            // own check is further down, after the insert.
+            fun short(key: String, what: String, read: Int): RestoreResult? {
+                val expected = counts?.optInt(key, -1) ?: -1
+                return if (expected > 0 && read < expected) RestoreResult(
+                    error = "This backup is damaged: $expected $what expected, $read found. " +
+                        "Nothing was changed."
+                ) else null
+            }
+            short("overrides", "position edits", fileOvs?.size ?: 0)?.let { return it }
+            short("watchlist", "watchlist symbols", fileWatch?.size ?: 0)?.let { return it }
+            short("imports", "import records", importsRead ?: 0)?.let { return it }
+            short("settings", "settings", root.optJSONObject("settings")?.length() ?: 0)?.let { return it }
+        }
+
         val db = writableDatabase
         db.beginTransaction()
         try {
             if (replace) {
+                // A SECTION THE FILE DOES NOT HAVE LEAVES ITS TABLE ALONE - an old file without
+                // a manifest cannot say "and there were none". A manifest that says 0 does, and
+                // so does an empty list.
+                fun clears(key: String, section: Any?) = section != null || counts?.optInt(key, -1) == 0
                 db.delete("txns", null, null)
-                db.delete("overrides", null, null)
-                db.delete("watchlist", null, null)
-                db.delete("imports", null, null)
+                if (clears("overrides", fileOvs)) db.delete("overrides", null, null)
+                if (clears("watchlist", fileWatch)) db.delete("watchlist", null, null)
+                if (clears("imports", imArr)) db.delete("imports", null, null)
             }
 
+            // ---- MATCHING IS ONE-TO-ONE (Round 66 audit, CRX-2) AND IN TWO PASSES (F2). See
+            // [mergeMatches]: a stored row absorbs at most one file row, and only rows that were
+            // here BEFORE this restore can absorb one - so two identical $500 deposits, or two
+            // halves of a partial fill, both survive.
+            val matches = if (replace) MergeMatches(emptySet(), emptySet()) else mergeMatches(fileTxns, allTxns())
             var n = 0
-            var skipped = 0
-            // Stored ids this restore has already matched or inserted - see the note at the
-            // duplicate check below (Round 66 audit, CRX-2).
-            val claimed = HashSet<Long>()
-            val arr = txnArr ?: JSONArray()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val type = o.optString("type").uppercase()
-                if (type !in TxnType.ALL) continue
-                // NOTE: optString on a JSON null returns the literal string "null" in
-                // org.json, which used to turn cash rows into a phantom "NULL" symbol.
-                val sym = if (o.isNull("symbol")) null
-                else o.optString("symbol").trim().ifBlank { null }?.takeIf { !it.equals("null", true) }
-                val t = Txn(
-                    type = type,
-                    symbol = sym,
-                    // FINITE ONLY (full test 2026-09-24, A-8): org.json parses "Infinity", SQLite
-                    // stores it, and every export after that threw - the daily autosave just
-                    // stopped, with no message.
-                    quantity = o.finiteOrZero("quantity"),
-                    price = o.finiteOrZero("price"),
-                    amount = o.finiteOrZero("amount"),
-                    fees = o.finiteOrZero("fees"),
-                    date = o.optLong("date", 0L),
-                    note = if (o.isNull("note")) null else o.optString("note").ifBlank { null },
-                    source = o.optString("source", "RESTORE").ifBlank { "RESTORE" }
-                )
-                // ---- A ROW ALREADY MATCHED CANNOT MATCH AGAIN (Round 66 audit, CRX-2).
-                //
-                // THE BUG THIS FIXES, and it is the worst kind: silent data loss in the one
-                // code path that exists to RECOVER lost data.
-                //
-                // `txnExists` asked "is there a row in the table that looks like this one?" -
-                // against the whole table, including the rows this same restore had just
-                // inserted a moment earlier. So any set of genuinely identical transactions in
-                // a backup collapsed to exactly one row. Two $500 deposits on the same day
-                // become one $500 deposit. Two halves of a partial fill - which Ally lists as
-                // separate rows, 45 shares each - become one 45-share buy.
-                //
-                // Merge is not a corner of the app: it is the primary button of the restore
-                // dialog, the "Restore that backup" button on the data-loss recovery card, the
-                // Downloads autosave recovery and the paste-JSON path. Its dialog says "Merge
-                // adds anything missing... it can never remove anything you already have",
-                // and the toast said "Merged 2 transactions (2 duplicate skipped)", which
-                // reads like success. Meanwhile net deposits were $500 short, the position was
-                // 45 shares and $340.43 of cost basis short, and `totalGain = equity -
-                // netDeposits` was wrong on BOTH terms at once. Re-running the restore could
-                // never recover them, because the same rule applied again.
-                //
-                // `claimed` makes the matching one-to-one: a stored row absorbs at most one
-                // file row, and a row inserted by this restore is excluded from matching the
-                // rows that follow it.
-                val dup = if (replace) null else findDuplicateId(t, claimed)
-                if (dup != null) { claimed.add(dup); skipped++; continue }
-                claimed.add(insertTxn(t)); n++
+            fileTxns.forEachIndexed { i, t ->
+                if (i !in matches.exact && i !in matches.near) { insertTxn(t); n++ }
             }
+            val skipped = matches.exact.size + matches.near.size
+            val unreadable = problems.count { it.startsWith("transaction ") }
 
             var ovN = 0
-            val ov = root.optJSONArray("overrides") ?: JSONArray()
-            for (i in 0 until ov.length()) {
-                val o = ov.optJSONObject(i) ?: continue
-                val sym = o.optString("symbol").trim()
-                if (sym.isBlank()) continue
+            for (o in fileOvs.orEmpty()) {
                 // Merge promises to ADD what is missing, same as the settings block below -
                 // it used to call setOverride() unconditionally on both Replace and Merge,
                 // so merging an older backup silently clobbered a same-symbol override this
                 // device already had (full-tests audit, 2026-09-21). Replace still takes the
                 // file wholesale.
-                if (!replace && hasOverride(sym)) continue
-                // org.json's single-argument optDouble returns NaN when the value is not a
-                // number. A NaN override propagates straight into the cost basis, and from
-                // there into every portfolio total - the whole summary reads "$NaN" and no
-                // amount of refreshing clears it. Only finite values are accepted.
-                setOverride(
-                    Override(
-                        sym,
-                        if (o.isNull("avgCost")) null
-                        else o.optDouble("avgCost").takeIf { it.isFinite() },
-                        if (o.isNull("shares")) null
-                        else o.optDouble("shares").takeIf { it.isFinite() }
-                    )
-                )
+                if (!replace && hasOverride(o.symbol)) continue
+                setOverride(o)
                 ovN++
             }
 
-            var wN = 0
-            val wl = root.optJSONArray("watchlist") ?: JSONArray()
-            for (i in 0 until wl.length()) {
-                // Backup v3 writes objects (`{symbol, added, addedPrice}`, see [exportJson]);
-                // an older backup file is still a bare string array. `JSONArray.optString` on
-                // an object element would return its whole JSON text as if it were a ticker,
-                // so the shape is checked directly rather than assumed.
-                when (val entry = wl.opt(i)) {
-                    is JSONObject -> {
-                        val sym = entry.optString("symbol").trim()
-                        if (sym.isNotBlank()) {
-                            addWatchWithAnchor(
-                                sym, entry.optLong("added", 0L), entry.optDouble("addedPrice", 0.0)
-                            )
-                            wN++
-                        }
-                    }
-                    is String -> {
-                        val sym = entry.trim()
-                        if (sym.isNotBlank()) { addWatch(sym); wN++ }
-                    }
-                    else -> {}
-                }
-            }
+            // Only a symbol that really went in is counted: one already here keeps its own anchor.
+            val wN = fileWatch.orEmpty().count { addWatchWithAnchor(it.symbol, it.addedAt, it.addedPrice) }
 
             var sN = 0
             val st = root.optJSONObject("settings")
@@ -2367,7 +2459,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             }
 
             var iN = 0
-            val im = root.optJSONArray("imports") ?: JSONArray()
+            val im = imArr ?: JSONArray()
             for (i in 0 until im.length()) {
                 val o = im.optJSONObject(i) ?: continue
                 val at = o.optLong("at")
@@ -2389,7 +2481,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
                     put("min_date", o.optLong("minDate")); put("max_date", o.optLong("maxDate"))
                     put("source", source)
                 }
-                db.insert("imports", null, cv); iN++
+                db.insertOrThrow("imports", null, cv); iN++
             }
 
             // ---- ALWAYS ADDITIVE, ON BOTH REPLACE AND MERGE.
@@ -2401,6 +2493,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             // row only the backup has is added. That also makes restoring the same file twice
             // a no-op instead of a duplicate.
             var dN = 0
+            var dRead = 0   // rows usable: put in just now, or already here by symbol and day
             val dtl = root.optJSONArray("dayTradingLog") ?: JSONArray()
             for (i in 0 until dtl.length()) {
                 val o = dtl.optJSONObject(i) ?: continue
@@ -2433,7 +2526,11 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
                 if (db.insertWithOnConflict(
                         "day_trading_log", null, cv, SQLiteDatabase.CONFLICT_IGNORE
                     ) >= 0
-                ) dN++
+                ) { dN++; dRead++ } else if (db.rawQuery(
+                        "SELECT 1 FROM day_trading_log WHERE symbol=? AND trading_day=? LIMIT 1",
+                        arrayOf(symD, dayD)
+                    ).use { it.moveToFirst() }
+                ) dRead++
             }
 
             // ---- THE MANIFEST CHECK RUNS BEFORE THE COMMIT, NOT AFTER IT.
@@ -2456,8 +2553,9 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             // `setTransactionSuccessful()`, so the `finally` below rolls the whole thing back
             // and the user keeps exactly what they had. A MERGE only ever adds, so it keeps
             // the old advisory warning.
-            val expected = root.optJSONObject("counts")?.optInt("transactions", -1) ?: -1
-            val short = expected >= 0 && expected != n + skipped
+            val expected = counts?.optInt("transactions", -1) ?: -1
+            // A row skipped for an unreadable number is reported as that, not as "missing" too.
+            val short = expected >= 0 && expected != n + skipped + unreadable
             if (short && replace) {
                 return RestoreResult(
                     error = "That backup looks incomplete - it lists $expected transactions " +
@@ -2474,24 +2572,30 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             // this device already has - it can only under-restore what a FILE would have
             // added, which is worth a warning, not the transactions path's hard stop
             // (full-tests audit, 2026-09-21 - `counts.dayTradingLog` was written on every
-            // export and never once read back). Compared against the array's own length,
-            // not `dN`: `dN` already excludes rows this device had (CONFLICT_IGNORE), so a
-            // complete file restored a second time would falsely read as short.
-            val expectedDtl = root.optJSONObject("counts")?.optInt("dayTradingLog", -1) ?: -1
-            val shortDtl = expectedDtl >= 0 && expectedDtl != dtl.length()
+            // export and never once read back). Compared against the plans that are in the table
+            // now - put in just now or already here - and not `dN`, which leaves out the ones
+            // this device had: a complete file restored a second time would falsely read as
+            // short. Counting the array's own length instead missed the damaged entries (F1).
+            val expectedDtl = counts?.optInt("dayTradingLog", -1) ?: -1
+            val shortDtl = expectedDtl >= 0 && dRead < expectedDtl
 
-            val warning = when {
-                short ->
-                    "Warning: the file lists $expected transactions but ${n + skipped} were readable."
-                shortDtl ->
-                    "Warning: the file's day-trading history looks incomplete - it lists " +
-                        "$expectedDtl entries but the array only had ${dtl.length()}."
-                else -> null
-            }
+            val warning = listOfNotNull(
+                if (problems.isEmpty()) null
+                else if (problems.size == 1) "1 row had an unreadable number and was skipped: ${problems.first()}."
+                else "${problems.size} rows had an unreadable number and were skipped, first ${problems.first()}.",
+                when {
+                    short ->
+                        "Warning: the file lists $expected transactions but ${n + skipped} were readable."
+                    shortDtl ->
+                        "Warning: the file's day-trading history looks incomplete - it lists " +
+                            "$expectedDtl entries but only $dRead were readable."
+                    else -> null
+                }
+            ).joinToString(" ").ifBlank { null }
 
             return RestoreResult(
                 n, skipped, ovN, wN, sN, iN, dN,
-                replaced = replace, error = null, warning = warning
+                replaced = replace, error = null, warning = warning, nearIdentical = matches.near.size
             )
         } catch (e: Exception) {
             return RestoreResult(error = "Restore failed: ${e.message}")
@@ -2568,6 +2672,57 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             k == Keys.REPLAY_REPAIR_RANGES ||
             // Dividend history / calendar and earnings dates (2026-10-22): all re-fetchable.
             com.tj.portfolio.ui.IncomeHub.PREFIXES.any { k.startsWith(it) }
+
+    private class BadNumber(val key: String) : Exception(key)
+
+    /** A backup's number: 0 when absent (or null), [BadNumber] when present but not a finite number. */
+    private fun strictNumber(o: JSONObject, key: String): Double {
+        if (o.isNull(key)) return 0.0
+        return o.optDouble(key).takeIf { it.isFinite() } ?: throw BadNumber(key)
+    }
+
+    /** Indexes into the file's rows that this device already has - see [mergeMatches]. */
+    private class MergeMatches(val exact: Set<Int>, val near: Set<Int>)
+
+    /**
+     * WHICH ROWS OF A BACKUP ARE ALREADY HERE (F2). Merge used the loose match made for
+     * screenshots, so a second, different buy on the same day - $100.00 and $100.75 - was skipped
+     * as "the same trade" and lost.
+     *
+     * Pass 1: a file row claims a stored row that is EQUAL (type, symbol, day, shares, price,
+     * amount, fees), one to one. Pass 2: a file row still over may claim an unclaimed stored row
+     * on the loose match, but only where a second reading can explain the difference: one of the
+     * two was read from a screenshot (or its date was guessed), or the price per share is the
+     * same and only the fee was corrected since.
+     */
+    private fun mergeMatches(file: List<Txn>, stored: List<Txn>): MergeMatches {
+        fun key(t: Txn) = "${t.type}|${(t.symbol ?: "").uppercase()}|${startOfDay(t.date)}"
+        fun same(a: Double, b: Double) = kotlin.math.abs(a - b) < 1e-6
+        fun fromScreenshot(t: Txn) = t.dateEstimated || t.source == "SCREENSHOT" || t.source == "CLAUDE_FILE"
+        val free = HashMap<String, MutableList<Txn>>()
+        for (t in stored) free.getOrPut(key(t)) { ArrayList() }.add(t)
+        val exact = HashSet<Int>()
+        val near = HashSet<Int>()
+        file.forEachIndexed { i, t ->
+            val rows = free[key(t)] ?: return@forEachIndexed
+            val hit = rows.indexOfFirst {
+                same(it.quantity, t.quantity) && same(it.price, t.price) &&
+                    same(it.amount, t.amount) && same(it.fees, t.fees)
+            }
+            if (hit >= 0) { rows.removeAt(hit); exact += i }
+        }
+        file.forEachIndexed { i, t ->
+            if (i in exact) return@forEachIndexed
+            val rows = free[key(t)] ?: return@forEachIndexed
+            val amt = kotlin.math.abs(t.amount)
+            val hit = rows.filter {
+                (fromScreenshot(it) || fromScreenshot(t) || (t.price > 0 && same(it.price, t.price))) &&
+                    looksLikeSameTrade(it.quantity, kotlin.math.abs(it.amount), t.quantity, amt)
+            }.minByOrNull { kotlin.math.abs(kotlin.math.abs(it.amount) - amt) }
+            if (hit != null) { rows.remove(hit); near += i }
+        }
+        return MergeMatches(exact, near)
+    }
 
     /** A backup's number, or 0 when missing, malformed or not finite (A-8). */
     private fun JSONObject.finiteOrZero(key: String): Double =
