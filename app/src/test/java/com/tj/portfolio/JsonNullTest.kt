@@ -1,15 +1,27 @@
 package com.tj.portfolio
 
+import com.tj.portfolio.net.Claude
+import com.tj.portfolio.net.ClaudeBridge
+import com.tj.portfolio.net.EarningsFeed
 import com.tj.portfolio.net.EtfScreener
+import com.tj.portfolio.net.FundamentalsFeed
+import com.tj.portfolio.net.HoldingsFeed
+import com.tj.portfolio.net.Http
+import com.tj.portfolio.net.HttpResult
+import com.tj.portfolio.net.News
 import com.tj.portfolio.net.ResearchBridge
 import com.tj.portfolio.net.Screener
+import com.tj.portfolio.net.Social
+import com.tj.portfolio.net.SymbolSearch
 import com.tj.portfolio.util.text
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -142,6 +154,95 @@ class JsonNullTest {
         val body = """{"finance":{"result":[{"quotes":[{"symbol":"ABC","quoteType":null}]}]}}"""
         assertTrue(EtfScreener.parse("top_etfs_us", body).isEmpty())
         assertTrue(Screener.parse("day_gainers", body).isEmpty())
+    }
+
+    // ------------------------------------------------ one case per parser (F11)
+
+    @After fun unscript() {
+        Http.scriptedForTests = null
+        SymbolSearch.clearMemo()
+    }
+
+    private val replyWithNulls =
+        """{"notes":null,"transactions":[{"type":"DEPOSIT","symbol":null,"amount":5,"date":"2026-09-01","note":null}]}"""
+
+    @Test fun `Claude screenshot import reads nulls as nothing`() = runBlocking {
+        val body = JSONObject().put("content", JSONArray().put(
+            JSONObject().put("type", "text").put("text", replyWithNulls))).toString()
+        Http.scriptedForTests = { HttpResult(200, body) }
+        val r = Claude.extractTransactions("k", "m", listOf("image/png" to "AA=="))
+        assertEquals("", r.notes)
+        assertEquals(null, r.transactions.single().note)
+        assertNull(r.transactions.single().symbol)
+    }
+
+    @Test fun `Claude file import reads nulls as nothing`() {
+        val r = ClaudeBridge.parse(replyWithNulls)
+        assertEquals("", r.notes)
+        assertEquals(null, r.transactions.single().note)
+    }
+
+    @Test fun `social feeds read nulls as nothing`() = runBlocking {
+        Http.scriptedForTests = { url ->
+            if ("tradestie" in url) HttpResult(200, """[{"ticker":"AAA","sentiment":null}]""")
+            else HttpResult(200, """{"results":[{"ticker":null}]}""")
+        }
+        val rows = Social.trending()
+        assertEquals(listOf("AAA"), rows.map { it.symbol })
+        assertEquals("", rows[0].sentiment)
+    }
+
+    @Test fun `earnings reports read a null quarter as nothing`() {
+        val body = """{"data":{"earningsSurpriseTable":{"rows":[
+            {"dateReported":"7/30/2026","eps":"1.5","fiscalQtrEnd":null}]}}}"""
+        assertEquals("", EarningsFeed.parseNasdaqReports(body, 0L)!!.single().quarter)
+    }
+
+    @Test fun `fundamentals read nulls as nothing and take a quarter's printed form`() {
+        val res = JSONObject("""{
+            "upgradeDowngradeHistory":{"history":[
+              {"firm":null},{"firm":"Acme","toGrade":null,"priceTargetAction":null}]},
+            "earningsHistory":{"history":[
+              {"quarter":{"raw":1750000000,"fmt":"2025-06-30"},"epsActual":{"raw":1.0}},
+              {"quarter":null,"epsActual":{"raw":2.0}}]}}""")
+        val f = FundamentalsFeed.parseYahoo("XYZ", res)
+        assertEquals(listOf("Acme"), f.ratings.map { it.firm })
+        assertEquals("", f.ratings[0].toGrade)
+        assertEquals("", f.ratings[0].targetAction)
+        assertEquals(listOf("2025-06-30", ""), f.history.map { it.quarter })
+    }
+
+    @Test fun `fund holdings read nulls as nothing`() {
+        val f = HoldingsFeed.parse("XYZ", JSONObject("""{
+            "quoteType":{"quoteType":null},
+            "fundProfile":{"categoryName":null,"family":null},
+            "topHoldings":{"holdings":[{"symbol":null,"holdingName":"Cash","holdingPercent":{"raw":0.5}}]}}"""))
+        assertEquals("", f.quoteType)
+        assertEquals("", f.category)
+        assertEquals("", f.family)
+        assertEquals("", f.holdings.single().symbol)
+    }
+
+    @Test fun `symbol search falls through a null name`() = runBlocking {
+        Http.scriptedForTests = {
+            HttpResult(200, """{"quotes":[{"symbol":"ABC","quoteType":"EQUITY",
+                "shortname":null,"longname":"Abc Corp","exchDisp":null,"exchange":null}]}""")
+        }
+        val hit = SymbolSearch.query("abc null test").single()
+        assertEquals("Abc Corp", hit.name)
+        assertEquals("", hit.exchange)
+    }
+
+    @Test fun `Finnhub news reads nulls as nothing`() = runBlocking {
+        Http.scriptedForTests = { url ->
+            if ("finnhub" in url) HttpResult(200,
+                """[{"headline":"AAPL beats estimates","url":null,"source":null,"summary":null,"datetime":1}]""")
+            else null
+        }
+        val item = News.forSymbol("AAPL", "Apple", "k").single()
+        assertEquals("", item.url)
+        assertEquals("Finnhub", item.source)
+        assertEquals("", item.summary)
     }
 
     // ------------------------------------------------- the terminal page (F19)
