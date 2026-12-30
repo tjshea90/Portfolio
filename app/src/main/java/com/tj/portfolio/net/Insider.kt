@@ -495,8 +495,8 @@ object Insider {
         val usable = fetched.filter { it.symbol.isNotBlank() }
 
         MarketResult(
-            // NOT `known + usable` - `cached` came from the caller, so `known` is exactly what
-            // it already has. Echoing it back just to have it merged straight back in is a
+            // ONLY what this pass read: `cached` came from the caller, so it already has those.
+            // Echoing them back just to have it merged straight back in is a
             // sort/dedupe over the whole accumulated list, every pass, for no new information.
             filings = usable.distinctBy { it.accession }.sortedByDescending { it.filedAt },
             // Whatever this pass could not even finish reading stays counted as remaining too -

@@ -2778,6 +2778,7 @@ object Keys {
     const val SORT_MODE = "sort_mode"
     const val ADVICE_CACHE = "advice_cache"
     const val LAST_TAB = "last_tab"
+    const val WATCH_SORT = "watch_sort"
     const val ADVICE_SOURCE = "advice_source"
     const val LAST_BACKUP = "last_backup"
     const val AUTO_BACKUP = "auto_backup"

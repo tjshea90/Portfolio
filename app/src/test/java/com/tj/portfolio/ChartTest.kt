@@ -429,6 +429,15 @@ class ChartTest {
         assertTrue(isFinal(ChartRange.OVERNIGHT, after1800, night2200, night2200))
     }
 
+    /** F18: Monday night's "After hrs" copy is not final on Tuesday night. */
+    @Test
+    fun `an after-hours chart from an earlier night is not final`() {
+        val monday = et(2026, 9, 14, 21, 0)
+        val tuesday = et(2026, 9, 15, 21, 0)
+        assertFalse(isFinal(ChartRange.OVERNIGHT, et(2026, 9, 14, 19, 55), monday, tuesday))
+        assertTrue(isFinal(ChartRange.OVERNIGHT, et(2026, 9, 14, 19, 55), monday, monday))
+    }
+
     /** N-6 (09-23): Wednesday's final 1D chart is not final once Thursday's session has run. */
     @Test
     fun `a past session's 1D chart is not final after a later session opened`() {
