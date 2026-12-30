@@ -73,6 +73,7 @@ class ContrastTest {
         val background: Color,
         val surface: Color,
         val surfaceVariant: Color,
+        val muted: Color,
         val rule: Color,
         val outline: Color,
         val green: Color,
@@ -98,6 +99,7 @@ class ContrastTest {
         background = MaterialTheme.colorScheme.background,
         surface = MaterialTheme.colorScheme.surface,
         surfaceVariant = MaterialTheme.colorScheme.surfaceVariant,
+        muted = MaterialTheme.colorScheme.onSurfaceVariant,
         rule = rowRule,
         outline = MaterialTheme.colorScheme.outline,
         green = greenText,
@@ -276,6 +278,14 @@ class ContrastTest {
                 atLeast(4.5, "rating 4-5 on $name (dark=$dark)", p.rating5, bg)
                 atLeast(4.5, "rating<4 on $name (dark=$dark)", p.rating2, bg)
             }
+        }
+    }
+
+    /** Grey labels on cards were 4.43:1 in the light theme. */
+    @Test fun mutedTextIsLegibleOnCards() {
+        for (dark in listOf(false, true)) {
+            val p = palette(dark)
+            atLeast(4.5, "onSurfaceVariant on surfaceVariant (dark=$dark)", p.muted, p.surfaceVariant)
         }
     }
 

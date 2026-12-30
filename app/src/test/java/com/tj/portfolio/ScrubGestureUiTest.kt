@@ -30,6 +30,7 @@ import com.tj.portfolio.data.ChartPoint
 import com.tj.portfolio.data.ChartRange
 import com.tj.portfolio.data.ChartSeries
 import com.tj.portfolio.ui.CHART_TEST_TAG
+import com.tj.portfolio.ui.EXPAND_TEST_TAG
 import com.tj.portfolio.ui.PortfolioTheme
 import com.tj.portfolio.ui.PriceChart
 import org.junit.Assert.assertEquals
@@ -140,6 +141,15 @@ class ScrubGestureUiTest {
         rule.onNodeWithTag(CHART_TEST_TAG).performTouchInput { up() }
         rule.waitForIdle()
         assertTrue("the readout did not reset when the finger lifted", readoutShowsWindowChange())
+    }
+
+    @Test
+    fun `pressing the expand button does not flash the crosshair`() {
+        show { PriceChart(series(), ChartRange.D1, loading = false, onExpand = {}) }
+        rule.onNodeWithTag(EXPAND_TEST_TAG, useUnmergedTree = true).performTouchInput { down(center) }
+        rule.waitForIdle()
+        assertTrue("a press on the button started a scrub", readoutShowsWindowChange())
+        rule.onNodeWithTag(EXPAND_TEST_TAG, useUnmergedTree = true).performTouchInput { up() }
     }
 
     @Test

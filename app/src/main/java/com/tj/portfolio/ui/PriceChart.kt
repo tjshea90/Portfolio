@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -756,7 +758,7 @@ fun PriceChart(
                 cmp?.boundsIn(insideRange.first, insideRange.last) ?: priceBounds(inside)
             }
             ChartCanvas(
-                drawn, line, MaterialTheme.colorScheme.outline,
+                drawn, line, rowRule,
                 scrub, MaterialTheme.colorScheme.surface, Modifier.fillMaxSize(),
                 cmp, benchmarkColor, axis, yBounds,
                 // `inside.baseline` is zeroed on a moved chart, which is what takes the dotted
@@ -1400,7 +1402,7 @@ fun RangeChips(
                         if (on) Accent else MaterialTheme.colorScheme.surfaceVariant,
                         RoundedCornerShape(10.dp)
                     )
-                    .clickable { onSelect(r) }
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(r) }
                     // 12dp rather than 14dp: the chip is wider now that it carries a figure,
                     // and eight of them still have to be reachable with one thumb-flick.
                     .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -1694,7 +1696,7 @@ private fun ChartCanvas(
             for (i in 1..2) {
                 val gy = pad + (h - pad * 2) * i / 3f
                 drawLine(
-                    grid.copy(alpha = 0.55f), Offset(0f, gy), Offset(w, gy),
+                    grid.copy(alpha = 0.30f), Offset(0f, gy), Offset(w, gy),
                     strokeWidth = gridStroke
                 )
             }
@@ -2182,7 +2184,8 @@ internal suspend fun PointerInputScope.chartGestures(
         var liftedAt = 0L
         var liftedPos = first.position
 
-        if (pressShows()) pointAt(first.position.x)
+        // Not for a press a button on the chart (expand, reset zoom) has already taken.
+        if (pressShows() && !first.isConsumed) pointAt(first.position.x)
 
         try {
             while (true) {

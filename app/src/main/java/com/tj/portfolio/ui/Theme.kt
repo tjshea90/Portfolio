@@ -212,7 +212,7 @@ private val LightColors = lightColorScheme(
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF10131A),
     surfaceVariant = Color(0xFFF3F5F8),
-    onSurfaceVariant = Color(0xFF6B7280),
+    onSurfaceVariant = Color(0xFF66707D),   // 4.5:1 on the light cards
     outline = Color(0xFFE3E7EC),
     error = Red
 )
