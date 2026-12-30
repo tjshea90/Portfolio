@@ -248,7 +248,7 @@ private fun WeightRow(label: String, weight: Double, maxWeight: Double) {
 }
 
 @Composable
-private fun WeightBar(weight: Double, maxWeight: Double) {
+internal fun WeightBar(weight: Double, maxWeight: Double, height: Int = 6) {
     // Guarded against a zero or absent maximum: `fillMaxWidth(NaN)` throws, and a fund whose
     // provider reported no weights at all would otherwise take the screen down with it.
     val denom = if (maxWeight > 1e-9) maxWeight else 1.0
@@ -256,7 +256,7 @@ private fun WeightBar(weight: Double, maxWeight: Double) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(6.dp)
+            .height(height.dp)
             .background(
                 MaterialTheme.colorScheme.surfaceVariant,
                 RoundedCornerShape(3.dp)
@@ -266,7 +266,7 @@ private fun WeightBar(weight: Double, maxWeight: Double) {
             Box(
                 Modifier
                     .fillMaxWidth(frac)
-                    .height(6.dp)
+                    .height(height.dp)
                     .background(Accent.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
             )
         }

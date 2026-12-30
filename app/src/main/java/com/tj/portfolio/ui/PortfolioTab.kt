@@ -9,7 +9,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 
 /** The three halves of the Portfolio tab. */
 const val PF_HOLDINGS = 0
@@ -91,20 +92,27 @@ private fun HoldingsWithPublic(
     onSearch: () -> Unit
 ) {
     val pub by vm.publicState.collectAsState()
-    var view by rememberSaveable { mutableIntStateOf(BROKER_ALLY) }
-    LaunchedEffect(Unit) { vm.loadPublic() }
+    val prefs by vm.publicPrefs.collectAsState()
+    val view = prefs.broker
+    // On every return to the app, not only when this tab is built (F41). It answers from the saved
+    // snapshot, and asks Public only when that is over 5 minutes old and there is a connection.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.loadPublic() }
+    // Ally and Both are one screen; Public is another. Each keeps its place while the other shows.
+    val places = rememberSaveableStateHolder()
     // ONE call site for PortfolioScreen (2026-12-16). It used to sit at one place before Public
     // counted as connected and at another after, so on every cold start a connected user's whole
     // holdings screen was torn down and rebuilt (scroll, open panels, chart state lost).
     val shownView = if (pub.connected) view else BROKER_ALLY
     Column(Modifier.fillMaxSize()) {
         if (pub.connected) {
-            BrokerChips(view) { view = it }
+            BrokerChips(view) { vm.setPublicPrefs(prefs.copy(broker = it)) }
             if (view == BROKER_BOTH) CombinedCard(state.totals?.totalEquity, state.totals?.dayGain, vm)
         }
         Box(Modifier.weight(1f)) {
-            if (shownView == BROKER_PUBLIC) PublicScreen(vm, onOpen)
-            else PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch, chartSource = shownView)
+            places.SaveableStateProvider(if (shownView == BROKER_PUBLIC) "public" else "ally") {
+                if (shownView == BROKER_PUBLIC) PublicScreen(vm, onOpen)
+                else PortfolioScreen(vm, state, onOpen, onOpenNews, onSearch, chartSource = shownView)
+            }
         }
     }
 }

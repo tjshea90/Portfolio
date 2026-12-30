@@ -116,13 +116,16 @@ fun InRowDivider(modifier: Modifier = Modifier) {
     )
 }
 
+/** The letter avatars' colours, also the parts of the Public "Size" chart. */
+internal val AvatarPalette = listOf(
+    Color(0xFF3D6BE5), Color(0xFF16A085), Color(0xFFE07B39), Color(0xFF8E44AD),
+    Color(0xFF2C82C9), Color(0xFFC0392B), Color(0xFF13878A), Color(0xFF6D4AFF)
+)
+
 /** Circular letter avatar standing in for a company logo. */
 @Composable
 fun Avatar(symbol: String, size: Int = 38) {
-    val palette = listOf(
-        Color(0xFF3D6BE5), Color(0xFF16A085), Color(0xFFE07B39), Color(0xFF8E44AD),
-        Color(0xFF2C82C9), Color(0xFFC0392B), Color(0xFF13878A), Color(0xFF6D4AFF)
-    )
+    val palette = AvatarPalette
     // mask rather than negate: -Int.MIN_VALUE is still negative, which would index out of bounds
     val c = palette[(symbol.hashCode() and 0x7fffffff) % palette.size]
     Box(

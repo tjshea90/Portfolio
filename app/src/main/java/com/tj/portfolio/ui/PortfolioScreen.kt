@@ -102,6 +102,13 @@ fun PortfolioScreen(
         }
     }
 
+    // In the Both view the combined total includes Public, so a refresh does too (2026-12-16). The
+    // button does the same as the pull (F33).
+    val refreshAll = {
+        vm.refresh(manual = true)
+        if (chartSource != BROKER_ALLY) vm.refreshPublic()
+    }
+
     Column(Modifier.fillMaxSize()) {
 
         Row(
@@ -123,7 +130,7 @@ fun PortfolioScreen(
                 modifier = Modifier.weight(1f)
             )
             BigIconButton(Icons.Filled.Search, "Search symbols") { onSearch() }
-            BigIconButton(Icons.Filled.Refresh, "Refresh prices") { vm.refresh(manual = true) }
+            BigIconButton(Icons.Filled.Refresh, "Refresh prices") { refreshAll() }
             Box {
                 BigIconButton(Icons.Filled.Menu, "Sort") { sortMenu = true }
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -150,11 +157,7 @@ fun PortfolioScreen(
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         else Spacer(Modifier.height(2.dp))
 
-        Refreshable(refreshing = state.pulling(PULL_PRICES), onRefresh = {
-            vm.refresh(manual = true)
-            // In the Both view the combined total includes Public, so a pull refreshes it too (2026-12-16).
-            if (chartSource != BROKER_ALLY) vm.refreshPublic()
-        }) {
+        Refreshable(refreshing = state.pulling(PULL_PRICES), onRefresh = { refreshAll() }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             dataShrank?.let { (had, has) ->
                 item(key = "shrank") {
@@ -189,7 +192,8 @@ fun PortfolioScreen(
                     state.totals, state.lastRefresh, state.error,
                     plMode = state.plMode,
                     onTogglePl = { vm.togglePlMode() },
-                    refreshing = state.pulling(PULL_PRICES)
+                    refreshing = state.pulling(PULL_PRICES),
+                    scopeLabel = if (chartSource == BROKER_BOTH) "Ally only" else "Everything you have is worth"
                 )
             }
 
@@ -298,7 +302,9 @@ internal fun SummaryHeader(
     plMode: PlMode,
     onTogglePl: () -> Unit,
     /** A pull is running - the line says what it is doing (2026-09-24b). */
-    refreshing: Boolean = false
+    refreshing: Boolean = false,
+    /** What the big figure covers; "Ally only" under the Ally + Public total (F33). */
+    scopeLabel: String = "Everything you have is worth"
 ) {
     val now = rememberTickingNow()
     // This header is item 0 of a LazyColumn, so scrolling it off screen DISPOSES it. With a
@@ -312,7 +318,7 @@ internal fun SummaryHeader(
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
 
         Text(
-            "Everything you have is worth",
+            scopeLabel,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

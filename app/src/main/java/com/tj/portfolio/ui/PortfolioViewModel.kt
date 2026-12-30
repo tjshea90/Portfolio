@@ -2055,7 +2055,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
 
-    /** Public brokerage mirror. Declared above init (checkinit.py); nothing here runs at start-up. */
+    // Public brokerage mirror. Declared above init (checkinit.py); nothing here runs at start-up.
     /** The Public view's sort, chart and broker choice. Read with the snapshot, saved on change. */
     private val _publicPrefs = MutableStateFlow(com.tj.portfolio.domain.PublicPrefs())
     val publicPrefs: StateFlow<com.tj.portfolio.domain.PublicPrefs> = _publicPrefs.asStateFlow()

@@ -35,6 +35,18 @@ private val VALUE_RANGES = listOf(
     ChartRange.D1, ChartRange.D5, ChartRange.M1, ChartRange.M6, ChartRange.Y1, ChartRange.Y5, ChartRange.MAX
 )
 
+/** Dollars and percent from the line's start (yesterday's close when it has one) to its last point. */
+internal fun rangeChange(s: ChartSeries): Pair<Double, Double?>? {
+    val last = s.points.lastOrNull()?.price ?: return null
+    val from = if (s.baseline > 0.0) s.baseline else s.points.first().price
+    return (last - from) to (if (from > 0.01) (last - from) / from * 100.0 else null)
+}
+
+@Composable
+private fun NoHistory() = Text(
+    "No price history yet.", Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
 /**
  * The account-value graph under the Portfolio total (and at the top of the Public view): a
  * brokerage-style line over 1D / 5D / 1M / 6M / 1Y / 5Y / All, drawn by the app's own
@@ -54,7 +66,9 @@ fun ValueChartCard(
     allyEquity: Double?,
     /** Held symbol -> current price, used only to hold a symbol with no chart flat. */
     prices: Map<String, Double>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Inside another card that already names it and chooses it: no title, no Hide, never vanishes. */
+    embedded: Boolean = false
 ) {
     val pub by vm.publicState.collectAsState()
     val snap = if (pub.connected) pub.snapshot else null
@@ -87,7 +101,10 @@ fun ValueChartCard(
         }
         h
     }
-    if (holdings.isEmpty) return
+    if (holdings.isEmpty) {
+        if (embedded) NoHistory()
+        return
+    }
 
     val now = rememberTickingNow()
     // Offer ranges up to the first one that covers the ledger's whole age (all of them without a ledger).
@@ -150,10 +167,10 @@ fun ValueChartCard(
     // Nothing to draw and nothing coming: say nothing rather than show an empty box.
     // Only on the default range: on any other range the chips must stay, or a range with no
     // data (offline, a failed fetch) hides the card with no way back to 1D (2026-12-16).
-    if (series == null && !loading && !hidden && range == ranges.first()) return
+    if (!embedded && series == null && !loading && !hidden && range == ranges.first()) return
 
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Column(modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 12.dp)) {
+        if (!embedded) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 "ACCOUNT VALUE",
                 style = MaterialTheme.typography.labelSmall,
@@ -167,7 +184,8 @@ fun ValueChartCard(
                 selected = range, onSelect = { rangeName = it.name },
                 loading = emptySet(), ranges = ranges
             )
-            PriceChart(series = series, range = range, loading = loading, chartHeight = 130.dp, onExpand = { expanded = true })
+            if (embedded && series == null && !loading) NoHistory()
+            else PriceChart(series = series, range = range, loading = loading, chartHeight = 130.dp, onExpand = { expanded = true })
             val note = buildString {
                 append(
                     when (source) {
@@ -180,6 +198,12 @@ fun ValueChartCard(
                 if (shown?.partial == true) append(" Some prices are missing, so the line is partial.")
                 else if (shown?.approximate == true) append(" Approximate: the live total differs from the replayed one.")
             }
+            val change = remember(series) { series?.let(::rangeChange) }
+            if (source == BROKER_PUBLIC && change != null) Text(
+                "Over this range: ${gainText(change.first, change.second)}, at today's positions",
+                style = MaterialTheme.typography.bodyMedium,
+                color = gainColor(change.first, MaterialTheme.colorScheme.onSurface)
+            )
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

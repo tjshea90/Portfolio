@@ -911,7 +911,8 @@ fun DetailScreen(
                     onSeeAllStats = { tab = DetailTab.STATS },
                     onSeeAnalysts = { tab = DetailTab.ANALYSTS },
                     onRemoveWatch = { vm.removeWatch(symbol); onBack() },
-                    onAddWatch = { vm.addWatch(symbol); vm.toast("$symbol added to your watchlist") }
+                    onAddWatch = { vm.addWatch(symbol); vm.toast("$symbol added to your watchlist") },
+                    publicSnapshot = pubNow.snapshot.takeIf { pubNow.connected }
                 )
 
                 DetailTab.STATS -> StatsTab(
@@ -1525,6 +1526,11 @@ private fun OverviewTab(
                 }
             }
         }
+
+        if (publicSnapshot != null && publicSnapshot.accounts.any { a -> a.positions.any { it.type == "EQUITY" && it.symbol == symbol } })
+            item(key = "public-position") {
+                Column(Modifier.padding(horizontal = 12.dp)) { PublicPositionCard(publicSnapshot, symbol, rememberTickingNow()) }
+            }
 
         // ---- the company itself
         if (fundamentals != null &&
