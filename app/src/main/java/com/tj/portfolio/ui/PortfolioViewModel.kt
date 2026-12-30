@@ -7863,15 +7863,16 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 // (A-9 / U-7): a process death in between re-imports it on the next start
                 // rather than losing it, and every importer is idempotent on a repeat.
                 while (true) {
-                    val item = withContext(Dispatchers.IO) {
-                        com.tj.portfolio.util.ShareInbox.next(app)
+                    val next = withContext(Dispatchers.IO) {
+                        // Recognised here too, so the import below only publishes (F10).
+                        com.tj.portfolio.util.ShareInbox.next(app)?.let { it to recognise(it.text) }
                     } ?: break
+                    val (item, kind) = next
                     // NOT WHILE A RESEARCH BUILD IS RUNNING (U-1): the build publishes when it
                     // lands and would overwrite a research answer applied underneath it - the
                     // reason the "Import answer" button is disabled while one runs. Only for
                     // answers that touch research (diff review R-11): advice and transactions
                     // never waited on it. Bounded for the same reason as the cache wait.
-                    val kind = withContext(Dispatchers.Default) { recognise(item.text) }
                     if (kind == com.tj.portfolio.net.SharedAnswer.Kind.RESEARCH ||
                         kind == com.tj.portfolio.net.SharedAnswer.Kind.DAY_TRADING ||
                         kind == com.tj.portfolio.net.SharedAnswer.Kind.ETF_REVIEW

@@ -166,6 +166,9 @@ object EarningsFeed {
         val n = Http.get("https://api.nasdaq.com/api/company/" + MarketData.enc(sym) + "/earnings-surprise",
             mapOf("Accept" to "application/json"))
         val fromNasdaq = if (n.ok) runCatching { parseNasdaqReports(n.body, nowMs, chartBody) }.getOrNull() else null
+        // The chart had none and Nasdaq could not say: unknown, not "none", or an empty list would
+        // stand for six hours (F14). A Nasdaq answer without a table (a fund) does mean none.
+        if (fromNasdaq == null && !(n.ok && n.body.trimStart().startsWith("{"))) return null
         return fromNasdaq ?: fromChart
     }
 
@@ -210,10 +213,12 @@ object EarningsFeed {
         return out.sortedByDescending { it.dateMs }
     }
 
-    /** Close of the first session after the report day vs the last close before it. */
+    /** Close of the first session after the report day vs the last close before the report. */
     internal fun reaction(ts: org.json.JSONArray?, closes: org.json.JSONArray?, reportMs: Long): Double? {
         if (ts == null || closes == null) return null
         val day = dayOf(reportMs)
+        // A report after the bell cannot have moved that day's own close: it is the "before" (F14).
+        val afterClose = timingOf(reportMs) == "After close"
         var before: Double? = null
         var after: Double? = null
         for (i in 0 until minOf(ts.length(), closes.length())) {
@@ -221,7 +226,7 @@ object EarningsFeed {
             val c = closes.optDouble(i, Double.NaN)
             if (c.isNaN() || c <= 0) continue
             val d = dayOf(ts.optLong(i) * 1000)
-            if (d.isBefore(day)) before = c
+            if (d.isBefore(day) || (afterClose && d == day)) before = c
             else if (d.isAfter(day) && after == null) after = c
         }
         return if (before != null && after != null) (after / before - 1.0) * 100.0 else null

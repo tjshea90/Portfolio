@@ -116,11 +116,14 @@ fun DividendsScreen(
         buildDividendReport(state, data, today)
     }
 
+    // No history held for it: nothing is known yet, which is not the same as "pays none" (F12).
+    val notLoaded = heldSymbols.map { it.uppercase() }.filter { data.history[it] == null }.toSet()
+
     Refreshable(
         refreshing = pulled && loading,
         onRefresh = { pulled = true; vm.refreshDividends(force = true) }
     ) {
-        DividendsContent(report, heldSymbols.isEmpty(), loading, data.completedAt, others.size, onOpen)
+        DividendsContent(report, heldSymbols.isEmpty(), loading, data.completedAt, others.size, notLoaded, onOpen)
     }
 }
 
@@ -132,6 +135,7 @@ internal fun DividendsContent(
     loading: Boolean,
     completedAt: Long,
     otherCount: Int,
+    notLoaded: Set<String> = emptySet(),
     onOpen: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -151,7 +155,8 @@ internal fun DividendsContent(
             if (report.upcoming.isEmpty()) {
                 item {
                     Text(
-                        if (loading || completedAt == 0L) "Checking your holdings…"
+                        if (loading) "Checking your holdings…"
+                        else if (notLoaded.isNotEmpty()) "No upcoming dividends found yet."
                         else "No upcoming dividends found for what you hold.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -182,7 +187,7 @@ internal fun DividendsContent(
             item { SectionHeader("Your dividend payers") }
             if (payers.isEmpty()) {
                 item {
-                    Text("None of what you hold pays a dividend right now.",
+                    Text(if (notLoaded.isEmpty()) "None of what you hold pays a dividend right now." else "None found yet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
@@ -192,7 +197,17 @@ internal fun DividendsContent(
                 HoldingRow(h, report.today, onOpen)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             }
-            val non = report.holdings.filter { !it.pays }
+            val (unknown, non) = report.holdings.filter { !it.pays }.partition { it.symbol.uppercase() in notLoaded }
+            if (unknown.isNotEmpty() && !loading) {
+                item {
+                    Text(
+                        "Not loaded yet: " + unknown.joinToString(", ") { it.symbol } + ". Pull down to try again.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                    )
+                }
+            }
             if (non.isNotEmpty()) {
                 item {
                     Text(

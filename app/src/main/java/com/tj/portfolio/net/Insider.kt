@@ -76,7 +76,8 @@ object Insider {
 
     /** [Http.get] for sec.gov, spaced by [nextSendAt] across every caller. */
     private suspend fun secGet(url: String, conditional: Boolean = false): HttpResult {
-        secPace.withLock {
+        // A host that is pausing gets no request, so there is no turn to wait for (F13).
+        if (!Http.isPaused(url)) secPace.withLock {
             val now = System.currentTimeMillis()
             val at = nextSendAt(secLastSend, now)
             if (at > now) delay(at - now)
@@ -368,6 +369,7 @@ object Insider {
     private suspend fun fetch(symbol: String, ref: Ref): Any? {
         val r = secGet(ref.docUrl)
         if (!r.ok) return null                       // network said no - try again later
+        if (Form4.isCutOff(r.body)) return null      // half a filing - try again later (F13)
         return Form4.parse(symbol, ref.accession, ref.pageUrl, ref.filedAt, r.body)
             ?: Unreadable                            // body arrived, and it is not a Form 4
     }

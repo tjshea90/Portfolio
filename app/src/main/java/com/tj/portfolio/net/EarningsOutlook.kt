@@ -103,7 +103,7 @@ object EarningsOutlook {
     // ------------------------------------------------------------ track record
 
     private fun record(i: Input): Part? {
-        val h = i.history.filter { it.epsActual != 0.0 || it.epsEstimate != 0.0 }.take(4)
+        val h = i.history.filter { it.epsEstimate != 0.0 }.take(4)    // no estimate, nothing to beat (F14)
         if (h.size < 2) return null
         val beats = h.count { it.epsActual > it.epsEstimate }
         val misses = h.count { it.epsActual < it.epsEstimate }
@@ -130,7 +130,12 @@ object EarningsOutlook {
         val epsScore = clamp(epsG / 0.25)
         val revScore = if (q.revenueGrowth != 0.0) clamp(q.revenueGrowth / 0.15) else null
         val s = if (revScore != null) epsScore * 0.65 + revScore * 0.35 else epsScore
-        val detail = "Analysts expect EPS ${"%.2f".format(q.epsAvg)} (${signed(epsG * 100)}% vs a year ago)" +
+        val change = when {
+            q.epsYearAgo > 0.0 -> "${signed(epsG * 100)}% vs a year ago"
+            q.epsYearAgo < 0.0 -> "from a loss a year ago"      // the 30% above is a score, not a growth rate (F14)
+            else -> "nothing to compare a year ago"
+        }
+        val detail = "Analysts expect EPS ${"%.2f".format(q.epsAvg)} ($change)" +
             (if (q.revenueGrowth != 0.0) ", revenue ${signed(q.revenueGrowth * 100)}%" else "")
         return part(W_ESTIMATES, s, "Expected growth", detail)
     }
@@ -186,7 +191,7 @@ object EarningsOutlook {
     // ------------------------------------------------------------ news
 
     private fun news(i: Input): Part? {
-        val recent = i.headlines.filter { it.published > 0 && i.now - it.published <= 21L * DAY }
+        val recent = i.headlines.filter { it.published > 0 && i.now - it.published <= 21L * DAY && it.published - i.now <= DAY }
         if (recent.size < 2) return null
         var weighted = 0.0
         var totalW = 0.0

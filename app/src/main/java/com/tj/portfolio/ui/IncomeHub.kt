@@ -136,22 +136,32 @@ class IncomeHub(
             try {
                 paintDividendsFromDisk(heldSyms + otherSyms)
                 val now = System.currentTimeMillis()
+                // The time moves only when something was fetched, or nothing needed to be (F12): with
+                // no network the screen used to say "updated just now".
+                val asked = java.util.concurrent.atomic.AtomicInteger(0)
+                val answered = java.util.concurrent.atomic.AtomicInteger(0)
+                suspend fun ask(fetch: suspend () -> Boolean) {
+                    asked.incrementAndGet()
+                    if (fetch()) answered.incrementAndGet()
+                }
                 coroutineScope {
                     heldSyms.chunked(3).forEach { batch ->
                         batch.map { sym ->
                             async {
                                 val needHist = force || now - (histFetchedAt[sym] ?: 0L) >= DividendFeed.HISTORY_TTL_MS
                                 val needCal = force || now - (calFetchedAt[sym] ?: 0L) >= DividendFeed.CALENDAR_TTL_MS
-                                if (needHist) fetchHistory(sym)
-                                if (needCal) fetchCalendar(sym)
+                                if (needHist) ask { fetchHistory(sym) }
+                                if (needCal) ask { fetchCalendar(sym) }
                             }
                         }.awaitAll()
                     }
                     otherSyms.filter { _dividends.value.history[it] == null }.chunked(3).forEach { batch ->
-                        batch.map { sym -> async { fetchHistory(sym) } }.awaitAll()
+                        batch.map { sym -> async { ask { fetchHistory(sym) } } }.awaitAll()
                     }
                 }
-                _dividends.update { it.copy(completedAt = System.currentTimeMillis()) }
+                if (answered.get() > 0 || asked.get() == 0) {
+                    _dividends.update { it.copy(completedAt = System.currentTimeMillis()) }
+                }
             } finally {
                 _dividendsLoading.value = false
                 divRunning.set(false)
@@ -187,19 +197,21 @@ class IncomeHub(
         }
     }
 
-    private suspend fun fetchHistory(sym: String) {
-        val ev = runCatching { DividendFeed.history(sym) }.getOrNull() ?: return
+    private suspend fun fetchHistory(sym: String): Boolean {
+        val ev = runCatching { DividendFeed.history(sym) }.getOrNull() ?: return false
         val now = System.currentTimeMillis()
         histFetchedAt[sym] = now
         _dividends.update { it.copy(history = it.history + (sym to ev)) }
         withContext(Dispatchers.IO) { runCatching { db.set(DIV_HISTORY + sym, DividendFeed.encodeHistory(ev, now)) } }
+        return true
     }
 
-    private suspend fun fetchCalendar(sym: String) {
-        val cal = runCatching { DividendFeed.calendar(sym) }.getOrNull() ?: return
+    private suspend fun fetchCalendar(sym: String): Boolean {
+        val cal = runCatching { DividendFeed.calendar(sym) }.getOrNull() ?: return false
         calFetchedAt[sym] = cal.fetched
         _dividends.update { it.copy(calendar = it.calendar + (sym to cal)) }
         withContext(Dispatchers.IO) { runCatching { db.set(DIV_CALENDAR + sym, DividendFeed.encodeCalendar(cal)) } }
+        return true
     }
 
     // ============================================================ earnings dates
@@ -230,10 +242,12 @@ class IncomeHub(
                 val dueReports = syms.filter { force || now - (reportFetchedAt[it] ?: 0L) >= EarningsFeed.REPORT_TTL_MS }
                 val due = syms.filter { force || now - (earnFetchedAt[it] ?: 0L) >= EarningsFeed.TTL_MS }
                 coroutineScope {
-                    due.chunked(3).forEach { batch ->
+                    // A report past its time is fetched whether or not the date is due as well (F14).
+                    (due + dueReports).distinct().chunked(3).forEach { batch ->
                         batch.map { sym ->
                             async {
                                 if (sym in dueReports) fetchReports(sym)
+                                if (sym !in due) return@async
                                 val d = runCatching { EarningsFeed.calendar(sym) }.getOrNull()
                                 if (d != null) {
                                     noteLastDate(sym, _earnings.value[sym], d)

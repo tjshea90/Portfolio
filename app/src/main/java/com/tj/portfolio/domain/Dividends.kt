@@ -132,6 +132,9 @@ object Dividends {
     private const val MATCH_AFTER_DAYS = 90L
     private const val MATCH_TOLERANCE = 0.25
 
+    /** The least of a payment that can still arrive after withholding tax. */
+    private const val WITHHELD_MIN = 0.60
+
     /** A payment this long overdue against its ESTIMATED pay date has probably just landed. */
     private const val DUE_GRACE_DAYS = 7L
 
@@ -334,7 +337,7 @@ object Dividends {
                 else MATCH_AFTER_DAYS
 
             // First pass over events only to learn the typical pay lag from matched rows.
-            data class Pre(val e: DivEvent, val shares: Double, val txn: Txn?)
+            data class Pre(val e: DivEvent, val shares: Double, var txn: Txn?)
             val pre = ArrayList<Pre>()
             // NEWEST event first, each taking the LATEST row in its window (review 2026-12-16,
             // V4). Matching oldest-first with the earliest or closest row let one missing month
@@ -359,6 +362,21 @@ object Dividends {
                 }
                 pre.add(Pre(e, shares, hit))
             }
+            // THE SAME PAYMENT WITH TAX WITHHELD (F12): 30% off falls outside the gate above, so the
+            // payment showed twice, once received and once calculated. Only events and rows that
+            // found no partner in the first pass meet here, newest first as before.
+            for (p in pre) {
+                if (p.txn != null) continue
+                val expected = p.shares * p.e.amount
+                val hit = unmatched.filter {
+                    val day = etDate(it.date)
+                    day >= p.e.exDate.minusDays(MATCH_BEFORE_DAYS) && day <= p.e.exDate.plusDays(afterDays) &&
+                        abs(it.amount) >= WITHHELD_MIN * expected && abs(it.amount) < (1.0 - MATCH_TOLERANCE) * expected
+                }.maxByOrNull { it.date } ?: continue
+                unmatched.remove(hit)
+                lags.add(ChronoUnit.DAYS.between(p.e.exDate, etDate(hit.date)))
+                p.txn = hit
+            }
             pre.reverse()    // back to oldest first, the order everything below expects
             val learnedLag = lags.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
             val lag = learnedLag ?: yahooLag ?: if (input.isEtf) 4L else 21L
@@ -366,9 +384,10 @@ object Dividends {
             for (p in pre) {
                 val e = p.e
                 val isSpecial = e in sp.special
-                if (p.txn != null) {
-                    pastRows.add(DivItem(sym, e.exDate, etDate(p.txn.date), false, abs(p.txn.amount) / p.shares,
-                        p.shares, abs(p.txn.amount), DivStatus.RECEIVED, isSpecial,
+                val txn = p.txn
+                if (txn != null) {
+                    pastRows.add(DivItem(sym, e.exDate, etDate(txn.date), false, abs(txn.amount) / p.shares,
+                        p.shares, abs(txn.amount), DivStatus.RECEIVED, isSpecial,
                         "In your ledger"))
                     continue
                 }
@@ -435,6 +454,8 @@ object Dividends {
                 }
                 if (ppy > 0 && recent && perPay > 0) {
                     val base = anchor ?: lastRegular!!.exDate
+                    // Half a payment gap at most: ten days swallowed every other weekly payment (F12).
+                    val near = (365 / ppy / 2).coerceIn(1, 10)
                     var k = 1
                     // Steps from the last paid event (or the confirmed one) until the horizon;
                     // slots already in the past are skipped, not shown.
@@ -444,9 +465,9 @@ object Dividends {
                         if (ex < today) continue
                         if (ChronoUnit.DAYS.between(today, ex) > HORIZON_DAYS) break
                         // A provider-confirmed row already covers this slot.
-                        if (ahead.any { abs(ChronoUnit.DAYS.between(it.exDate, ex)) <= 10 } ) continue
+                        if (ahead.any { abs(ChronoUnit.DAYS.between(it.exDate, ex)) <= near }) continue
                         // Already declared (in `pending`) - do not duplicate it as a forecast.
-                        if (pending.any { abs(ChronoUnit.DAYS.between(it.exDate, ex)) <= 10 }) continue
+                        if (pending.any { abs(ChronoUnit.DAYS.between(it.exDate, ex)) <= near }) continue
                         val pay = businessDayOnOrAfter(ex.plusDays(lag))
                         ahead.add(DivItem(sym, ex, pay, true, perPay, nowShares, nowShares * perPay,
                             DivStatus.PROJECTED, false,

@@ -52,6 +52,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 private val AMBER = Color(0xFFF2B01E)
 
@@ -274,7 +275,8 @@ fun EarningsScreen(
     LaunchedEffect(loading) { if (!loading) pulled = false }
 
     val today = Dividends.etDate(System.currentTimeMillis())
-    val board = remember(state.rows.size, heldSig, fundamentals, dates, headlines, holdings, today, reports, lastDates) {
+    val priceSig = state.rows.map { ((it.quote?.price ?: 0.0) * 100).roundToLong() }
+    val board = remember(state.rows.size, heldSig, priceSig, fundamentals, dates, headlines, holdings, today, reports, lastDates) {
         buildEarningsBoard(state, fundamentals, dates, headlines, holdings, today, System.currentTimeMillis(), reports, lastDates)
     }
 
@@ -342,7 +344,7 @@ internal fun EarningsContent(
                 }
             }
             items(board.reports, key = { "p:${it.symbol}:${it.report.dateMs}" }) { e ->
-                val k = "p:${e.symbol}"
+                val k = "p:${e.symbol}:${e.report.dateMs}"
                 ReportRow(e, k in expanded, onOpen) { onToggle(k) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             }

@@ -61,6 +61,9 @@ object Http {
 
     private val hosts = java.util.concurrent.ConcurrentHashMap<String, HostState>()
 
+    /** True while [get] would refuse [url] itself, without sending anything. */
+    fun isPaused(url: String): Boolean = (hosts[hostOf(url)]?.until ?: 0L) > System.currentTimeMillis()
+
     /** 30s, 1m, 2m, 4m, 8m, then held at 10m. Cleared by the first success. */
     private fun backoffMs(strikes: Int): Long =
         minOf(30_000L shl (strikes - 1).coerceIn(0, 5), 600_000L)

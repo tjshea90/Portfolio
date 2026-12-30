@@ -87,6 +87,15 @@ object Form4 {
     // ------------------------------------------------------------------ parse
 
     /**
+     * The transfer stopped part-way: the document began and never ended. Such a body says nothing
+     * final about the filing, so it must not be remembered as read (F13).
+     */
+    fun isCutOff(body: String): Boolean {
+        val start = body.indexOf("<ownershipDocument")
+        return start >= 0 && body.indexOf("</ownershipDocument>", start) < 0
+    }
+
+    /**
      * Parse one filing. [body] may be the raw ownership XML or the whole `.txt` submission
      * with EDGAR's SGML wrapper around it - the wrapper is simply skipped.
      *
@@ -185,8 +194,8 @@ object Form4 {
             from = b.second
             val code = valueOf(t, "transactionCode").trim().uppercase()
             if (code.isBlank()) continue
-            val shares = valueOf(t, "transactionShares").toDoubleOrNull() ?: 0.0
-            val price = valueOf(t, "transactionPricePerShare").toDoubleOrNull() ?: 0.0
+            val shares = number(t, "transactionShares")
+            val price = number(t, "transactionPricePerShare")
             val ad = valueOf(t, "transactionAcquiredDisposedCode").trim().uppercase()
             into.add(
                 InsiderTrade(
@@ -197,8 +206,7 @@ object Form4 {
                     shares = shares,
                     price = price,
                     date = parseDay(valueOf(t, "transactionDate")),
-                    sharesAfter = valueOf(t, "sharesOwnedFollowingTransaction")
-                        .toDoubleOrNull() ?: 0.0,
+                    sharesAfter = number(t, "sharesOwnedFollowingTransaction"),
                     derivative = derivative
                 )
             )
@@ -328,8 +336,14 @@ object Form4 {
         val lower = t.lowercase()
         if (ENTITY_WORDS.any { w -> lower.split(NON_ALPHANUMERIC).contains(w) }) return cased
         val c = cased.split(' ')
+        // "SMITH JOHN III" is John Smith III: the suffix stays last (F13).
+        if (c.size > 2 && c.last().trimEnd('.').uppercase() in NAME_SUFFIXES) {
+            return (c.subList(1, c.size - 1) + c.first() + c.last()).joinToString(" ")
+        }
         return (c.drop(1) + c.first()).joinToString(" ")
     }
+
+    private val NAME_SUFFIXES = setOf("JR", "SR", "II", "III", "IV", "V")
 
     private val ENTITY_WORDS = setOf(
         "inc", "corp", "corporation", "co", "company", "llc", "lp", "llp", "plc", "ltd",
@@ -415,6 +429,10 @@ object Form4 {
         return unescape(out)
     }
 
+    /** "NaN" and "Infinity" parse as numbers too, and one of them spoils every total it is in. */
+    private fun number(src: String, tag: String): Double =
+        valueOf(src, tag).toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+
     private fun flag(src: String, tag: String): Boolean = isTrue(valueOf(src, tag))
 
     /** Filers write these as `1`/`0` or as `true`/`false`; both shapes are in live filings. */
@@ -429,10 +447,18 @@ object Form4 {
      * predates the checkbox.
      */
     private fun mentionsPlan(footnotes: String): Boolean {
-        val f = footnotes.lowercase()
-        return f.contains("10b5-1") || f.contains("10b5.1") || f.contains("10b51") ||
-            f.contains("rule 10b-5.1") || f.contains("trading plan")
+        // Each mention is read in its own sentence, and one that is denied there does not count (F13):
+        // "This transaction was not effected pursuant to a Rule 10b5-1 trading plan".
+        return footnotes.lowercase().split(SENTENCE_END).any { s ->
+            PLAN.findAll(s).any { m ->
+                !DENIED.containsMatchIn(s.substring((m.range.first - 60).coerceAtLeast(0), m.range.first))
+            }
+        }
     }
+
+    private val SENTENCE_END = Regex("[.;!?]\\s+")
+    private val PLAN = Regex("10b5-1|10b5\\.1|10b51|rule 10b-5\\.1|trading plan")
+    private val DENIED = Regex("\\b(not|no|other than|outside of)\\b")
 
     private fun unescape(s: String): String = s
         .replace("&lt;", "<").replace("&gt;", ">")
