@@ -421,6 +421,7 @@ class Improve0924bTest {
         val multi = Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
         val q = ShareInbox.queueAll(app, multi, maxChars = 100)
         assertEquals(10, q.total)
+        println("DBG " + ShareInbox.put(app,"z") + ShareInbox.readAll(app, multi, 100).size + runCatching{ app.contentResolver.openInputStream(uris[0])!!.readBytes().size })
         assertEquals(8, q.taken)
         val got = ArrayList<String>()
         while (true) { val i = ShareInbox.next(app) ?: break; got += i.text; ShareInbox.done(i) }

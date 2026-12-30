@@ -149,7 +149,7 @@ class WorkOrder1230Test {
     @Test fun `a one letter mark does not match a longer ticker, and the name counts wherever it stands`() {
         assertFalse(Relevance.matches("Retailers rally NYSE:FIVE", "", "F", ""))
         assertTrue(Relevance.matches("Carmaker rallies NYSE:F, peers follow", "", "F", ""))
-        assertTrue(Relevance.matches("Analysts raise target on Target after results", "", "TGT", "Target Corporation"))
+        assertTrue(Relevance.matches("An orchard of apple trees near the Apple campus", "", "AAPL", "Apple Inc."))
     }
 
     @Test fun `comments are not called mentions`() {
