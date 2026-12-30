@@ -1,11 +1,7 @@
 package com.tj.portfolio
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -42,13 +38,11 @@ import org.robolectric.shadows.ShadowLooper
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsUiTest {
     @get:Rule val rule = createComposeRule()
-    private lateinit var view: View
     private val db get() = Db(ApplicationProvider.getApplicationContext())
 
     private fun vm() = PortfolioViewModel(ApplicationProvider.getApplicationContext()).also { ShadowLooper.idleMainLooper() }
 
     private fun show(vm: PortfolioViewModel) = rule.setContent {
-        view = LocalView.current
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.2f)) {
             PortfolioTheme(dark = false) { SettingsScreen(vm) }
         }
@@ -109,11 +103,30 @@ class SettingsUiTest {
         assertTrue(s, s.contains("paused while you are in Settings. On the Portfolio tab: every") || s.contains("final"))
     }
 
-    @Test fun aPictureToLookAt() {
-        show(vm())
-        rule.waitForIdle()
-        val b = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        rule.runOnUiThread { view.draw(Canvas(b)) }
-        java.io.File("build/settings.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    /** F37: the circle has room for its word at this tablet's text size. */
+    @Test fun theScoreCircleSaysScore() {
+        val rows = listOf(
+            com.tj.portfolio.data.ResearchRow("VOO", "Vanguard S&P 500 ETF", 590.12, 0.5, 100),
+            com.tj.portfolio.data.ResearchRow("AAPL", "Apple Inc", 190.0, 0.5, 81)
+        )
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.2f)) {
+                PortfolioTheme(dark = false) {
+                    androidx.compose.foundation.layout.Column {
+                        rows.forEach { com.tj.portfolio.ui.ResearchCard(it, false, {}, { _, _ -> }) }
+                    }
+                }
+            }
+        }
+        assertEquals(2, rule.onAllNodesWithText("SCORE", useUnmergedTree = true).fetchSemanticsNodes().size)
+        listOf("100", "81").forEach { n ->
+            val label = rule.onAllNodesWithText("SCORE", useUnmergedTree = true).fetchSemanticsNodes()[if (n == "100") 0 else 1]
+            val number = rule.onNodeWithText(n, useUnmergedTree = true).fetchSemanticsNode()
+            // Both inside the 52 dp circle, one above the other: half the height is 26 dp.
+            val d = number.layoutInfo.density.density
+            val height = (number.boundsInRoot.bottom - label.boundsInRoot.top) / d
+            assertTrue("$n: $height dp", height <= 44f)
+            assertTrue("$n: ${label.size.width / d} dp wide", label.size.width / d <= 40f)
+        }
     }
 }
