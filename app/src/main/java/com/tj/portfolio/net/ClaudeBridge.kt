@@ -365,7 +365,9 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
         }
     }
 
-    fun isPromptFile(text: String): Boolean {
+    fun isPromptFile(text: String): Boolean = scan(text).promptFile
+
+    private fun readsAsPromptFile(text: String): Boolean {
         if (text.contains(PROMPT_MARK)) return true
         val low = text.lowercase()
         // A legacy prompt file is its heading PLUS the block it hands to Claude - a reply
@@ -542,7 +544,51 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
     private const val MAX_FAILED_STARTS = 64
 
     fun findObject(text: String, wanted: List<String>): JSONObject? {
-        val candidates = ArrayList<JSONObject>()
+        // A block made of the prompt's own placeholder wording is the template being echoed back,
+        // not an answer. Dropping it here means it can never win the ranking below, whatever else
+        // is in the file.
+        val candidates = scan(text).blocks.filter { b -> wanted.any { b.json.has(it) } && !b.template }.map { it.json }
+        // Rank by how many payload keys a block has, then by how many transactions it
+        // actually carries, and break any remaining tie in favour of the LAST block.
+        //
+        // This used to be `maxByOrNull { keyCount * 1000 + o.length() }`, which returns the
+        // FIRST maximum on a tie - the exact opposite of the comment above it. The prompt
+        // file shows Claude a worked example with the same three keys and the same key
+        // count as a real answer, so if Claude echoed the template before answering, the
+        // example won the tie and the app offered to import ITS rows: a 3-share NVDA buy
+        // and a $500 deposit that never happened.
+        fun score(o: JSONObject): Int =
+            wanted.count { o.has(it) } * 1_000_000 +
+                (o.optJSONArray("transactions")?.length() ?: 0) * 1_000 +
+                o.length()
+        return candidates.reversed().maxByOrNull { score(it) }
+    }
+
+    class Block(val json: JSONObject, val template: Boolean)
+
+    /** Every balanced `{...}` in a text that reads as JSON, in order. */
+    class Scan(val blocks: List<Block>, val promptFile: Boolean)
+
+    /**
+     * THE LAST TEXT'S SCAN, KEPT WHILE IT IS BEING WORKED ON (2026-12-30, F10). Recognising an
+     * answer and then reading it asks for the same blocks up to five times, on the main thread.
+     * An importer calls this once from a background thread, and every later question about the SAME
+     * string is answered from here. Softly held: Android may take it back at any time.
+     */
+    fun scan(text: String): Scan {
+        lastScan?.get()?.let { if (it.first === text) return it.second }
+        val s = Scan(scanBlocks(text), readsAsPromptFile(text))
+        lastScan = java.lang.ref.SoftReference(text to s)
+        return s
+    }
+
+    @Volatile private var lastScan: java.lang.ref.SoftReference<Pair<String, Scan>>? = null
+
+    /** The import is over: let the text and its blocks go. */
+    fun forgetScan() { lastScan = null }
+
+    private fun scanBlocks(text: String): List<Block> {
+        val out = ArrayList<Block>()
         var i = 0
         // Each '{' that never balances rescans to the end of the text, so a big non-JSON
         // file full of them is quadratic. A real reply has a handful of stray braces at most.
@@ -571,12 +617,7 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
                 val slice = text.substring(i, j + 1)
                 runCatching { JSONObject(slice) }
                     .getOrNull()
-                    ?.let { o ->
-                        // A block made of the prompt's own placeholder wording is the
-                        // template being echoed back, not an answer. Dropping it here means
-                        // it can never win the ranking below, whatever else is in the file.
-                        if (wanted.any { o.has(it) } && !isTemplate(slice)) candidates.add(o)
-                    }
+                    ?.let { o -> out.add(Block(o, isTemplate(slice))) }
                 i = j + 1
             } else { i++; failedStarts++ }
         }

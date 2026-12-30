@@ -37,12 +37,18 @@ class ShareImportActivity : Activity() {
         val app = applicationContext
         Thread {
             // Every file of the share, each queued as its own answer (2026-09-24b).
-            val texts = runCatching {
-                ShareInbox.readAll(this, shared, SharedAnswer.MAX_CHARS)
-            }.getOrDefault(emptyList())
-            val queued = texts.count { ShareInbox.put(app, it) } > 0
+            val q = runCatching {
+                ShareInbox.queueAll(app, shared, SharedAnswer.MAX_CHARS)
+            }.getOrDefault(ShareInbox.Queued(0, 1))
             runOnUiThread {
-                if (queued) {
+                if (q.taken > 0) {
+                    if (q.taken < q.total) {
+                        val n = q.total - q.taken
+                        Toast.makeText(
+                            app, "Queued ${q.taken} of ${q.total} files. $n could not be read or " +
+                                (if (n == 1) "was" else "were") + " too large.", Toast.LENGTH_LONG
+                        ).show()
+                    }
                     startActivity(
                         Intent(app, MainActivity::class.java)
                             .setAction(ShareInbox.ACTION_IMPORT)

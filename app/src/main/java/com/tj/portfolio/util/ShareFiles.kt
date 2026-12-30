@@ -178,14 +178,45 @@ object ShareInbox {
      * share is the one-element case of [readShared]. Files that cannot be read are skipped.
      */
     fun readAll(ctx: Context, intent: Intent, maxChars: Int): List<String> {
+        val out = ArrayList<String>()
+        eachShared(ctx, intent, maxChars) { out.add(it) }
+        return out
+    }
+
+    /** What became of a share: [taken] of [total] files were queued. */
+    class Queued(val taken: Int, val total: Int)
+
+    /**
+     * EACH FILE GOES TO DISK BEFORE THE NEXT IS READ (2026-12-30, F9). All of them used to be held
+     * at once, in an app that may use 128 MB, and one that could not be read went missing without a
+     * word. At most [MAX_FILES] files and [MAX_TOTAL_CHARS] characters are taken from one share.
+     */
+    fun queueAll(ctx: Context, intent: Intent, maxChars: Int): Queued {
+        var taken = 0
+        var room = MAX_TOTAL_CHARS
+        val total = eachShared(ctx, intent, maxChars) { text ->
+            if (taken < MAX_FILES && text.length <= room && put(ctx, text)) { taken++; room -= text.length }
+        }
+        return Queued(taken, total)
+    }
+
+    const val MAX_FILES = 8
+    const val MAX_TOTAL_CHARS = 8_000_000
+
+    /** Hands over the readable files one at a time and returns how many the share held. */
+    private fun eachShared(ctx: Context, intent: Intent, maxChars: Int, take: (String) -> Unit): Int {
         if (intent.action != Intent.ACTION_SEND_MULTIPLE) {
-            return listOfNotNull(readShared(ctx, intent, maxChars))
+            readShared(ctx, intent, maxChars)?.let(take)
+            return 1
         }
         val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             ?.filterNotNull()
             ?: intent.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it)?.uri } }
             ?: emptyList()
-        return uris.distinct().mapNotNull { readUri(ctx, it, maxChars)?.takeIf { t -> t.length <= maxChars } }
+        val files = uris.distinct()
+        // A failure, running out of memory included, costs that one file and no other.
+        files.forEach { u -> runCatching { readUri(ctx, u, maxChars)?.takeIf { it.length <= maxChars }?.let(take) } }
+        return files.size
     }
 
     /**
