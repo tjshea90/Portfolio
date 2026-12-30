@@ -214,6 +214,9 @@ fun DetailScreen(
     onOpenSymbol: (String) -> Unit = {}
 ) {
     val quotes by vm.quotes.collectAsState()
+    val pubNow by vm.publicState.collectAsState()
+    // Opened before the Portfolio tab ever was: read the saved snapshot once (F42).
+    LaunchedEffect(Unit) { if (!pubNow.loaded) vm.loadPublic() }
     /**
      * Today's Day Trading pick for this symbol, or null for every stock that is not one right
      * now (Round 70). Re-derived from the live `research` state on every recomposition rather
@@ -1152,7 +1155,9 @@ private fun OverviewTab(
     onRemoveWatch: () -> Unit,
     onAddWatch: () -> Unit,
     /** Reads today's logged plan for the symbol (2026-09-24b); null-returning by default. */
-    loggedPlan: suspend (String) -> com.tj.portfolio.data.DayTradingLogEntry? = { null }
+    loggedPlan: suspend (String) -> com.tj.portfolio.data.DayTradingLogEntry? = { null },
+    /** The saved Public snapshot, or null when not connected. Display only (F42). */
+    publicSnapshot: com.tj.portfolio.data.PublicSnapshot? = null
 ) {
     // KEYED ON THE SYMBOL (Round 66 audit, DET-8). The detail screen is one composition slot
     // in a `when`, so changing stock in place does not tear this tab down - and an unkeyed

@@ -37,8 +37,8 @@ private val VALUE_RANGES = listOf(
 
 /** Dollars and percent from the line's start (yesterday's close when it has one) to its last point. */
 internal fun rangeChange(s: ChartSeries): Pair<Double, Double?>? {
-    val last = s.points.lastOrNull()?.price ?: return null
-    val from = if (s.baseline > 0.0) s.baseline else s.points.first().price
+    val last = s.points.lastOrNull()?.close ?: return null
+    val from = if (s.baseline > 0.0) s.baseline else s.points.first().close
     return (last - from) to (if (from > 0.01) (last - from) / from * 100.0 else null)
 }
 

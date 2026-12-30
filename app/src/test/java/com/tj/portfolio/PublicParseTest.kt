@@ -104,4 +104,54 @@ class PublicParseTest {
         val d = com.tj.portfolio.data.PublicDetails(5L, PublicParse.history("""{"transactions":[{"symbol":"X","netAmount":"1"}]}""", "A1").first, listOf(g), "note")
         assertEquals(d, PublicParse.detailsFromJson(PublicParse.detailsToJson(d)))
     }
+
+    private fun acct(id: String, value: Double, asOf: Long = 0L) =
+        com.tj.portfolio.data.PublicAccount(id, id, "BROKERAGE", value, 0.0, 0.0, emptyList(), emptyList(), asOf)
+
+    @Test fun aFailedAccountKeepsItsLastFiguresAndSaysHowOldTheyAre() {
+        val prev = PublicSnapshot(1_000L, listOf(acct("A", 10.0), acct("B", 20.0), acct("GONE", 5.0)))
+        val got = com.tj.portfolio.data.PublicMerge.snapshot(prev, PublicSnapshot(9_000L, listOf(acct("B", 25.0))), listOf("A", "B"))
+        assertEquals(listOf("A", "B"), got.accounts.map { it.id })          // listed order; the closed one dropped
+        assertEquals(35.0, got.totalValue, 1e-9)
+        assertEquals(1_000L, got.accounts[0].asOf)
+        assertEquals(0L, got.accounts[1].asOf)
+        // A second failure keeps the FIRST age, and the age survives being saved.
+        val again = com.tj.portfolio.data.PublicMerge.snapshot(
+            PublicParse.fromJson(PublicParse.toJson(got)), PublicSnapshot(99_000L, listOf(acct("B", 26.0))), listOf("A", "B"))
+        assertEquals(1_000L, again.accounts[0].asOf)
+    }
+
+    @Test fun theFailureNoteNamesTheAgeOnlyWhenAnOldCopyIsShown() {
+        val two = 2 * 3_600_000L
+        val now = 100 * 3_600_000L
+        val kept = PublicSnapshot(now, listOf(acct("A", 1.0, now - two), acct("B", 1.0)))
+        assertEquals("1 account could not be read. Showing its last figures from 2h ago.", com.tj.portfolio.ui.publicFailureNote(kept, listOf("A"), now))
+        assertEquals("1 account could not be read.", com.tj.portfolio.ui.publicFailureNote(PublicSnapshot(now, listOf(acct("B", 1.0))), listOf("A"), now))
+        assertNull(com.tj.portfolio.ui.publicFailureNote(kept, emptyList(), now))
+    }
+
+    private fun txn(acct: String, at: String) =
+        com.tj.portfolio.data.PublicTxn(acct, at, "TRADE", "", "X", "BUY", "", 1.0, 1.0, 0.0)
+
+    @Test fun aPartThatFailedIsTakenFromTheSavedDetails() {
+        val lotsA = com.tj.portfolio.data.PublicLots("A", 1.0, 2.0, 3.0, emptyList())
+        val prev = com.tj.portfolio.data.PublicDetails(1L, listOf(txn("A", "2026-01-01"), txn("B", "2026-01-02"), txn("GONE", "2026-01-03")), listOf(lotsA), "")
+        val got = com.tj.portfolio.data.PublicMerge.details(prev, listOf(
+            com.tj.portfolio.data.PublicDetailsPart("A", listOf(txn("A", "2026-03-01")), null, olderMissing = true),
+            com.tj.portfolio.data.PublicDetailsPart("B", null, com.tj.portfolio.data.PublicLots("B", 0.0, 0.0, 0.0, emptyList()))
+        ), 5L, "n", 150)
+        assertEquals(listOf("2026-03-01", "2026-01-02", "2026-01-01"), got.history.map { it.timestamp })
+        assertEquals(listOf("A", "B"), got.lots.map { it.accountId })
+    }
+
+    @Test fun cashAndTotalFallBackToTheEquityBreakdown() {
+        val eq = "\"equity\":[{\"type\":\"CASH\",\"value\":\"40\"},{\"type\":\"STOCK\",\"value\":\"60\"}]"
+        val a = PublicParse.account("{$eq,\"positions\":[]}", "i", "", "")
+        assertEquals(40.0, a.cash, 1e-9)
+        assertEquals(100.0, a.totalValue, 1e-9)
+        // A stated zero is not a missing field.
+        val z = PublicParse.account("{$eq,\"cash\":\"0\",\"totalAccountValue\":\"0\",\"positions\":[]}", "i", "", "")
+        assertEquals(0.0, z.cash, 0.0)
+        assertEquals(0.0, z.totalValue, 0.0)
+    }
 }
