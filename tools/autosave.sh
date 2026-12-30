@@ -63,7 +63,6 @@ if ! git diff --cached --quiet 2>/dev/null; then
       -m "Automatic hook checkpoint — not a reviewed commit. See CHECKPOINT.md
 for where the session actually stands." >/dev/null 2>&1; then
       say "COMMIT FAILED in $(basename "$D"): nothing was saved. The changes are only in this container. Run: git status, then bash tools/ckpt.sh"
-      exit 0
     fi
   else
     # Unstage so a later deliberate ckpt.sh does not inherit the staged secret,

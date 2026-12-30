@@ -1014,7 +1014,7 @@ internal fun ResearchCard(
                 // The first attempt at naming this score stacked a 7sp "SCORE" cap-label above
                 // the figure inside the same fixed circle - and both Texts inherited
                 // `bodyLarge`'s 21sp LINE HEIGHT, so the column wanted 42sp of line box in a
-                // 46dp circle and `Arrangement.Center` gave the label its full box first. From
+                // circle and `Arrangement.Center` gave the label its full box first. From
                 // about 1.1x the digits were being clipped: the label was eating the number it
                 // was there to explain.
                 //
