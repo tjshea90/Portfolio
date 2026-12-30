@@ -1,5 +1,9 @@
 # AGENTS.md
 
+Every rule for working here is in [`CLAUDE.md`](CLAUDE.md): read it first.
+
+**Before any audit, code change or build: read [`TABLET_SPEC.md`](TABLET_SPEC.md), the measured hardware and Android limits of the tablet.** The Moto G 2026 on Android 16 stays the main device (`BRIEF.md`); this tablet is the second one the app must run well on. Where the two differ, branch on `SDK_INT` or the window size and keep the phone as it is.
+
 <!-- handoff:learnings:begin -->
 ## Session Learnings (auto-updated by handoff)
 

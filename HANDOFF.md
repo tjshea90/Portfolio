@@ -1,5 +1,7 @@
 # HANDOFF — Portfolio (read this first)
 
+**Before any audit, code change or build: read [`TABLET_SPEC.md`](TABLET_SPEC.md), the measured hardware and Android limits of the tablet.** The Moto G 2026 on Android 16 stays the main device (`BRIEF.md`); this tablet is the second one the app must run well on. Where the two differ, branch on `SDK_INT` or the window size and keep the phone as it is.
+
 The entry point for a Claude session or account with no context. Rule: `CLAUDE.md`, "Cut-off handoff rule".
 
 This file does not repeat the live state, because a hand-written copy goes stale. The live state is
