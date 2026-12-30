@@ -1685,6 +1685,21 @@ internal fun mergeIntoPendingReview(
 }
 
 /**
+ * WHICH OF THE TWO AUTOMATIC COPIES IS DUE (F5): the private snapshot, and the copy in Downloads -
+ * the only one that survives an uninstall. They were one decision on the newer of the two times,
+ * so a day when the private one worked and the Downloads one failed blocked every retry of the
+ * copy that matters for 24 hours. A failed Downloads copy is now tried again after an hour.
+ */
+internal fun autosaveDue(
+    now: Long, force: Boolean, privateAt: Long, publicAt: Long, publicTriedAt: Long
+): Pair<Boolean, Boolean> {
+    if (force) return true to true
+    val day = 24 * 3_600_000L
+    return (now - maxOf(privateAt, publicAt) >= day) to
+        (now - publicAt >= day && now - publicTriedAt >= 3_600_000L)
+}
+
+/**
  * The undo snapshot's file name (full test 2026-09-24, A-6). NEVER AN EXISTING FILE: names have
  * minute resolution and the write replaces, so a second Replace-all in the same minute (a
  * hurried retry after the wrong file) overwrote the only copy of the original ledger with the
@@ -2076,6 +2091,13 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * writes last also exported last.
      */
     private val autosaveWrite = kotlinx.coroutines.sync.Mutex()
+
+    /** One bulk delete at a time - see [bulkDelete]. */
+    private val bulkDeleting = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The start-up read of a waiting import review, and the one-at-a-time writer behind it. */
+    @Volatile private var pendingImportLoad: Job? = null
+    private val pendingImportWrite = kotlinx.coroutines.sync.Mutex()
 
     private val _models = MutableStateFlow<List<String>>(emptyList())
     val models: StateFlow<List<String>> = _models.asStateFlow()
@@ -4899,16 +4921,30 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun updateTxn(t: Txn, savedMsg: String? = null) {
+    /** False when the write failed - the caller keeps its editor open (F4), as [addTxnRecord]'s does. */
+    fun updateTxn(t: Txn, savedMsg: String? = null): Boolean {
         // A DATE THE USER HAS SET IS NO LONGER A GUESS (diff review 2026-09-23, R-8). The
         // "date estimated" marker keeps a row out of "bought today" (A-3); left on after Tj
         // corrects the date, a trade really made today would never show in the Today column.
+        val done = runCatching {
         val old = if (t.dateEstimated) db.allTxns().firstOrNull { it.id == t.id } else null
         val fixed = if (old != null && old.date != t.date) t.copy(
             note = t.note?.replace(Regex("\\s*-?\\s*" + Txn.DATE_ESTIMATED, RegexOption.IGNORE_CASE), "")
                 ?.trim()?.trim('-')?.trim()?.ifBlank { null }
         ) else t
-        db.updateTxn(fixed); recompute(); refresh(); warnIfOverridden(fixed.type, fixed.symbol, savedMsg)
+        db.updateTxn(fixed); fixed
+        }.getOrElse { saveFailed(it); return false }
+        recompute(); refresh(); warnIfOverridden(done.type, done.symbol, savedMsg)
+        return true
+    }
+
+    /**
+     * A write the user asked for did not happen. On a full disk these used to throw on the main
+     * thread and close the app (F4).
+     */
+    private fun saveFailed(e: Throwable) {
+        android.util.Log.w("Portfolio", "save failed", e)
+        toast("Couldn't save that change. The tablet may be out of space.")
     }
 
     /**
@@ -4946,7 +4982,13 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     /** See [Keys.REPLAY_REPAIR_RANGES]. */
     private fun replayRepairRanges(): List<LongRange> = parseRepairRanges(db.get(Keys.REPLAY_REPAIR_RANGES))
 
-    fun deleteTxn(id: Long) { db.deleteTxn(id); resetMarkIfEmptied(); acknowledgeTxnCount(); recompute() }
+    /** False when the delete failed; it has then already said so. */
+    fun deleteTxn(id: Long): Boolean {
+        runCatching { db.deleteTxn(id); resetMarkIfEmptied() }
+            .onFailure { saveFailed(it); return false }
+        acknowledgeTxnCount(); recompute()
+        return true
+    }
 
     /**
      * A ledger emptied BY HAND is not a ledger that vanished (full test 2026-09-23, A-11).
@@ -4964,17 +5006,40 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Wipe a symbol entirely: every transaction plus any manual override. */
-    fun deleteSymbol(symbol: String): Int {
+    /** A bulk delete is running; a second press while it does is ignored. */
+    private fun bulkDelete(what: String, work: suspend () -> String) {
+        if (!bulkDeleting.compareAndSet(false, true)) return
+        // viewModelScope: leaving the screen does not stop it half way.
+        viewModelScope.launch {
+            try {
+                val msg = withContext(Dispatchers.IO) {
+                    // The same lock the autosave takes, so the two never read and write at once.
+                    autosaveWrite.withLock {
+                        if (!snapshotBefore(what)) null
+                        else runCatching { work() }.getOrElse {
+                            android.util.Log.w("Portfolio", "bulk delete failed", it)
+                            "Nothing was deleted: the change couldn't be saved. The tablet may be out of space."
+                        }
+                    }
+                }
+                recompute()
+                toast(msg ?: "Couldn't save a snapshot, so nothing was deleted.")
+            } finally { bulkDeleting.set(false) }
+        }
+    }
+
+    /**
+     * Wipe a symbol entirely: every transaction plus any manual override and its watchlist entry.
+     * Off the main thread and all or nothing (F3); the toast comes with the result.
+     */
+    fun deleteSymbol(symbol: String) {
         val sym = symbol.uppercase()
-        snapshotBefore("delete-$sym")
-        val n = db.deleteTxnsForSymbol(sym)
-        acknowledgeTxnCount()
-        db.clearOverride(sym)
-        db.removeWatch(sym)
-        resetMarkIfEmptied()
-        recompute()
-        return n
+        bulkDelete("delete-$sym") {
+            val n = db.deleteSymbolAll(sym)
+            runCatching { resetMarkIfEmptied() }
+            acknowledgeTxnCount()
+            "Deleted $sym ($n transaction${if (n == 1) "" else "s"})"
+        }
     }
 
     // ------------------------------------------------------------------ fees
@@ -5124,7 +5189,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                                 runCatching { closeOnOrAfter(w.symbol, w.addedAt) }.getOrNull()
                             }
                             if (close != null && close > 0) {
-                                withContext(Dispatchers.IO) { db.setWatchBaseline(w.symbol, close) }
+                                withContext(Dispatchers.IO) { db.setWatchBaseline(w.symbol, w.addedAt, close) }
                                 recompute()
                             }
                             // null means either the network failed or the add-day's session has
@@ -5189,10 +5254,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         return lastCloseInWindow(series.points, dayStart, todayStart)
     }
 
-    fun setOverride(symbol: String, avgCost: Double?, shares: Double?) {
-        if (avgCost == null && shares == null) db.clearOverride(symbol)
-        else db.setOverride(Override(symbol, avgCost, shares))
+    /** False when the write failed (F4); it has then already said so. */
+    fun setOverride(symbol: String, avgCost: Double?, shares: Double?): Boolean {
+        runCatching {
+            if (avgCost == null && shares == null) db.clearOverride(symbol)
+            else db.setOverride(Override(symbol, avgCost, shares))
+        }.onFailure { saveFailed(it); return false }
         recompute()
+        return true
     }
 
     fun overrideFor(symbol: String): Override? = db.overrides()[symbol.uppercase()]
@@ -5223,6 +5292,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             _importing.value = true
+            try {
             if (_importResult.value?.transactions.isNullOrEmpty()) setImportResult(null)
             val images = withContext(Dispatchers.IO) {
                 // Each image lives as base64 + its JSON copy + the request bytes at once, so
@@ -5240,7 +5310,6 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 kept
             }
             if (images.isEmpty()) {
-                _importing.value = false
                 land(ExtractResult(emptyList(), "", "Couldn't read the selected images."))
                 return@launch
             }
@@ -5248,7 +5317,6 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             // trade that will not appear, and nothing else on screen would ever say so.
             val dropped = uris.size - images.size
             if (dropped > 0) {
-                _importing.value = false
                 land(ExtractResult(
                     emptyList(), "",
                     "$dropped of ${uris.size} image(s) couldn't be read - most likely too " +
@@ -5263,7 +5331,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                     .getOrElse { ExtractResult(emptyList(), "", it.message ?: "Extraction failed") }
             }
             land(res)
-            _importing.value = false
+            // `finally`: whatever happens above, the busy sign must not stay on (F4).
+            } finally { _importing.value = false }
         }
     }
 
@@ -5462,17 +5531,36 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun setImportResult(r: ExtractResult?) {
         _importResult.value = r
-        db.set(Keys.PENDING_IMPORT, if (r != null && r.transactions.isNotEmpty())
-            pendingImportToJson(r).toString() else "")
+        // The screen has the rows already; the copy on disk is written in the background, always
+        // from the CURRENT value and one write at a time, so the last one in wins (F4).
+        viewModelScope.launch(Dispatchers.IO) {
+            pendingImportLoad?.join()   // never over a waiting review that is still being read
+            pendingImportWrite.withLock {
+                val now = _importResult.value
+                runCatching {
+                    db.set(Keys.PENDING_IMPORT, if (now != null && now.transactions.isNotEmpty())
+                        pendingImportToJson(now).toString() else "")
+                }.onFailure { android.util.Log.w("Portfolio", "pending import not saved", it) }
+            }
+        }
     }
 
+    /**
+     * Off the main thread (F8): it is read and parsed before the first frame otherwise, and it can
+     * be a hundred rows. Rows that arrived meanwhile (a shared answer on a cold start) are kept
+     * AND joined by the ones that were waiting, the same rule every later arrival follows.
+     */
     private fun loadPendingImport() {
-        val cached = runCatching { db.get(Keys.PENDING_IMPORT) }.getOrDefault("")
-        if (cached.isBlank()) return
-        runCatching { pendingImportFromJson(JSONObject(cached)) }
-            .getOrNull()
-            ?.takeIf { it.transactions.isNotEmpty() }
-            ?.let { _importResult.value = it }
+        pendingImportLoad = viewModelScope.launch(Dispatchers.IO) {
+            val cached = runCatching { db.get(Keys.PENDING_IMPORT) }.getOrDefault("")
+            if (cached.isBlank()) return@launch
+            val waiting = runCatching { pendingImportFromJson(JSONObject(cached)) }.getOrNull()
+                ?.takeIf { it.transactions.isNotEmpty() } ?: return@launch
+            withContext(Dispatchers.Main) {
+                _importResult.value = _importResult.value
+                    ?.let { mergeIntoPendingReview(waiting, it) } ?: waiting
+            }
+        }
     }
 
     // -------------------------------------------------------------- advice
@@ -5497,6 +5585,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 // replace it with is the OLDER advice, already superseded in the database.
                 withContext(Dispatchers.Main) { if (_advice.value == null) _advice.value = a }
             }
+        }
+    }
+
+    /** Keeps the advice for the next start. It is on the screen either way; a failure says so. */
+    private fun saveAdvice(a: Advice) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { db.set(Keys.ADVICE_CACHE, adviceToJson(a).toString()) }
+                .onFailure { saveFailed(it) }
         }
     }
 
@@ -5537,7 +5633,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 _advice.value = a
                 _adviceError.value = null
-                db.set(Keys.ADVICE_CACHE, adviceToJson(a).toString())
+                saveAdvice(a)
             }
             _adviceLoading.value = false
         }
@@ -7671,7 +7767,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         if (r.advice != null) {
             _advice.value = r.advice
             _adviceError.value = null
-            db.set(Keys.ADVICE_CACHE, adviceToJson(r.advice).toString())
+            saveAdvice(r.advice)
             msg = "Advice loaded (${r.advice.stocks.size} ratings)"
             dest = ShareDest.ADVICE
         }
@@ -10251,7 +10347,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                         false, "The file written to ${saved.display} isn't readable"
                     )
 
-                val liveTxns = db.allTxns().size
+                val liveTxns = db.txnCount()
                 val fileTxns = got.optJSONArray("transactions")?.length() ?: -1
                 val fileWatch = got.optJSONArray("watchlist")?.length() ?: -1
                 val fileOv = got.optJSONArray("overrides")?.length() ?: -1
@@ -10456,18 +10552,24 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     fun autoBackupIfDue(force: Boolean = false) {
         if (!autoBackupOn()) return
         if (db.txnCount() == 0) return
-        val last = maxOf(lastAutoBackup(), db.get(Keys.AUTOSAVE_AT).toLongOrNull() ?: 0L)
-        val dayMs = 24 * 60 * 60 * 1000L
-        if (!force && System.currentTimeMillis() - last < dayMs) return
+        val (privateDue, publicDue) = autosaveDue(
+            System.currentTimeMillis(), force, lastAutoBackup(), lastAutosave(),
+            db.get(Keys.AUTOSAVE_TRY_AT).toLongOrNull() ?: 0L
+        )
+        if (!privateDue && !publicDue) return
         viewModelScope.launch(Dispatchers.IO) { autosaveWrite.withLock {
             val json = runCatching { db.exportJson() }.getOrNull() ?: return@launch
             val now = System.currentTimeMillis()
 
-            val name = "portfolio-autobackup-" + com.tj.portfolio.util.Storage.stamp() + ".json"
-            val saved = runCatching {
-                com.tj.portfolio.util.Storage.saveToAppFolder(getApplication(), name, json)
-            }.getOrNull()
-            if (saved != null) db.set(Keys.AUTO_BACKUP_AT, now.toString())
+            if (privateDue) {
+                val name = "portfolio-autobackup-" + com.tj.portfolio.util.Storage.stamp() + ".json"
+                val saved = runCatching {
+                    com.tj.portfolio.util.Storage.saveToAppFolder(getApplication(), name, json)
+                }.getOrNull()
+                if (saved != null) runCatching { db.set(Keys.AUTO_BACKUP_AT, now.toString()) }
+            }
+            if (!publicDue) return@launch
+            runCatching { db.set(Keys.AUTOSAVE_TRY_AT, now.toString()) }
 
             // ---- NEVER SHRINK THE ONLY UNINSTALL-PROOF COPY WITHOUT KEEPING THE BIGGER ONE
             // (full test 2026-09-23, A-1). After a storage wipe the ledger is empty but the
@@ -10497,7 +10599,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                     getApplication(), AUTOSAVE_FILE, json
                 )
             }.getOrNull()
-            if (pub != null) db.set(Keys.AUTOSAVE_AT, now.toString())
+            if (pub != null) runCatching { db.set(Keys.AUTOSAVE_AT, now.toString()) }
         } }
     }
 
@@ -10509,12 +10611,13 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * restore all said "cannot be undone" - and the newest snapshot could be a day old, so a
      * mistap there lost everything entered since. Written synchronously, BEFORE the change, into
      * the same private folder the daily snapshots use, so Settings' "Restore the latest
-     * automatic snapshot" is the undo. Best-effort: a failed write never blocks the action the
-     * user confirmed. Nothing to save means nothing written.
+     * automatic snapshot" is the undo. FALSE WHEN THE COPY COULD NOT BE WRITTEN: the two bulk
+     * deletes then stop (F3) rather than remove the only copy. Nothing to save means nothing
+     * written, and is not a failure.
      */
-    private fun snapshotBefore(what: String) {
+    private fun snapshotBefore(what: String): Boolean =
         runCatching {
-            if (db.txnCount() == 0) return
+            if (db.txnCount() == 0) return true
             val json = db.exportJson()
             val dir = com.tj.portfolio.util.Storage.appBackupDir(getApplication())
             com.tj.portfolio.util.Storage.saveToAppFolder(
@@ -10523,9 +10626,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                     java.io.File(dir, it).exists()
                 },
                 json
-            )
-        }
-    }
+            ) != null
+        }.getOrDefault(false)
 
     /** Read the uninstall-proof copy back, for the recovery banner's one-tap restore. */
     fun readAutosave(onDone: (String?) -> Unit) {
@@ -10565,8 +10667,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 if (replace) snapshotBefore("replace")
                 preMax = db.maxTxnId()
                 runCatching { db.restoreJson(json, replace) }
-                    .also { if (replace) acknowledgeTxnCount() }
                     .getOrElse { Db.RestoreResult(error = "Restore failed: ${it.message}") }
+                    // ONLY WHEN IT WORKED (F1): a refused file changed nothing, and lowering the
+                    // mark for it switched off the "transactions are missing" warning.
+                    .also { if (replace && it.error == null) acknowledgeTxnCount() }
             }
             if (r.error == null) {
                 _lastImport.value = withContext(Dispatchers.IO) {
@@ -10643,20 +10747,18 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun wipeTransactions() {
-        snapshotBefore("wipe")
-        db.deleteAllTxns()
-        acknowledgeTxnCount()
+    /** Off the main thread, all or nothing (F3); the toast comes with the result. */
+    fun wipeTransactions() = bulkDelete("wipe") {
         // THE OVERRIDES GO WITH THEM (full test 2026-09-23, A-7). They pin a symbol's shares
         // and basis against its history; with no history they did nothing - until the usual
         // reason for a wipe, re-importing everything cleanly, brought them silently back into
-        // force against the new rows. They are in the snapshot taken just above.
-        db.clearAllOverrides()
-        // An intentional wipe resets the high-water mark, otherwise the app would then
+        // force against the new rows. They are in the snapshot taken just before this.
+        // An intentional wipe also resets the high-water mark, otherwise the app would then
         // insist for ever that data had gone missing.
-        db.set(Keys.LAST_TXN_COUNT, "0")
+        db.wipeLedger()
+        acknowledgeTxnCount()
         _dataMissing.value = false
-        recompute()
+        "All transactions deleted"
     }
 
     private fun r2(v: Double): Double =

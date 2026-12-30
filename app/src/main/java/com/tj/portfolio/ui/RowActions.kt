@@ -104,8 +104,7 @@ fun RowActionHost(
             confirmText = "Delete $symbol",
             onDismiss = onDone,
             onConfirm = {
-                val n = vm.deleteSymbol(symbol)
-                vm.toast("Deleted $symbol ($n transaction(s))")
+                vm.deleteSymbol(symbol)   // works in the background and says how it ended
                 onDone()
             }
         )

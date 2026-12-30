@@ -2667,7 +2667,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
     private fun isDerivedCache(k: String) =
         k == Keys.RESEARCH_CACHE || k == Keys.INSIDER_CACHE || k == Keys.INSIDER_SKIP ||
             k == Keys.FEED_AT || k == Keys.FILINGS_AT ||
-            k == Keys.AUTOSAVE_AT || k == Keys.AUTO_BACKUP_AT || k == Keys.DOWNLOADS_TIDIED ||
+            k == Keys.AUTOSAVE_AT || k == Keys.AUTOSAVE_TRY_AT || k == Keys.AUTO_BACKUP_AT || k == Keys.DOWNLOADS_TIDIED ||
             k == Keys.PENDING_IMPORT || k == Keys.REPLAY_REPAIR_BELOW_ID ||
             k == Keys.REPLAY_REPAIR_RANGES ||
             // Dividend history / calendar and earnings dates (2026-10-22): all re-fetchable.
@@ -2942,6 +2942,9 @@ object Keys {
 
     /** When the uninstall-proof copy in Downloads was last written. */
     const val AUTOSAVE_AT = "autosave_at"
+
+    /** When that copy was last ATTEMPTED, so a failed one is retried hourly, not on every call. */
+    const val AUTOSAVE_TRY_AT = "autosave_try_at"
 
     /**
      * Set once the v5.6 tidy-up has moved the app's files into Downloads/Portfolio and

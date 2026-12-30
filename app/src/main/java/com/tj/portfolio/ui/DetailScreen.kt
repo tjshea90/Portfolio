@@ -1025,7 +1025,7 @@ fun DetailScreen(
             confirmText = "Delete",
             onDismiss = { confirmDelete = null },
             onConfirm = {
-                vm.deleteTxn(id); confirmDelete = null; vm.toast("Transaction deleted")
+                confirmDelete = null; if (vm.deleteTxn(id)) vm.toast("Transaction deleted")
             }
         )
     }
@@ -1036,30 +1036,26 @@ fun DetailScreen(
             onDismiss = { editingTxnId = null },
             // Confirmed first, same as the list's trash icon - see ActivityScreen's matching note.
             onDelete = { editingTxnId = null; confirmDelete = t.id },
-            onSave = { u -> vm.updateTxn(u, "Transaction updated"); editingTxnId = null }
+            onSave = { u -> if (vm.updateTxn(u, "Transaction updated")) editingTxnId = null }
         )
     }
+
+    // CLOSE A PAGE WHOSE SYMBOL WAS JUST DELETED. `state` here is the published one of this
+    // composition, so the effect runs again when the delete has landed and the row is gone.
+    var deleteAsked by remember(symbol) { mutableStateOf(false) }
+    val stillListed = state.rows.any { it.symbol == symbol }
+    LaunchedEffect(deleteAsked, stillListed) { if (deleteAsked && !stillListed) onBack() }
 
     RowActionHost(
         vm, state, pending,
         onOpen = { },
         onNews = { },
         onDone = {
-            // ---- READ THE LIVE STATE, NOT THE ONE THIS LAMBDA CLOSED OVER.
-            //
-            // `state` is a plain `UiState` PARAMETER, captured by value when this lambda was
-            // created. The DELETE confirm handler calls `vm.deleteSymbol(symbol)` - which
-            // recomputes and publishes synchronously - and then `onDone()`, all inside the
-            // same click. Compose does not recompose in the middle of a click handler, so the
-            // executing lambda still held the PRE-DELETE `state`, whose `rows` still contained
-            // the symbol. `none { }` was therefore always false and `onBack()` never ran,
-            // leaving the user on a detail screen for a position that no longer exists.
-            //
-            // `vm.ui.value` is the published state as of right now, which is what the question
-            // "is this symbol still held?" actually means here.
-            val wasDelete = pending?.action == RowAction.DELETE
+            // The delete runs in the background now (F3), and may refuse (no snapshot, no space) -
+            // so this page closes when the symbol has really gone, not when the button was
+            // pressed. See the effect below. "No row" is only an answer for a symbol that had one.
+            if (pending?.action == RowAction.DELETE && state.rows.any { it.symbol == symbol }) deleteAsked = true
             pending = null
-            if (wasDelete && vm.ui.value.rows.none { it.symbol == symbol }) onBack()
         }
     )
 }

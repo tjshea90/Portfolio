@@ -263,7 +263,7 @@ fun ActivityScreen(vm: PortfolioViewModel, state: UiState) {
             // 2026-09-22). "Delete" sits right beside "Cancel" in this dialog, and a delete is an
             // immediate, un-undoable ledger write - a near-miss on Cancel used to erase the trade.
             onDelete = { editingId = null; confirmDelete = t.id },
-            onSave = { updated -> vm.updateTxn(updated, "Transaction updated"); editingId = null }
+            onSave = { updated -> if (vm.updateTxn(updated, "Transaction updated")) editingId = null }
         )
     }
 
@@ -273,7 +273,7 @@ fun ActivityScreen(vm: PortfolioViewModel, state: UiState) {
             message = "This recalculates your positions and cash.",
             confirmText = "Delete",
             onDismiss = { confirmDelete = null },
-            onConfirm = { vm.deleteTxn(id); confirmDelete = null; vm.toast("Transaction deleted") }
+            onConfirm = { confirmDelete = null; if (vm.deleteTxn(id)) vm.toast("Transaction deleted") }
         )
     }
 
@@ -348,7 +348,11 @@ private fun ImportReviewDialog(vm: PortfolioViewModel, r: com.tj.portfolio.net.E
     }
     lastSeen[0] = r to checks
     LaunchedEffect(r) {
-        val kinds = vm.duplicateFlags(r.transactions)
+        // A failed look-up must not leave the boxes locked: every row then counts as new.
+        val kinds = runCatching { vm.duplicateFlags(r.transactions) }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            r.transactions.map { com.tj.portfolio.domain.ImportDup.NEW }
+        }
         dupKinds.clear(); dupKinds.addAll(kinds)
         val flags = kinds.map { it != com.tj.portfolio.domain.ImportDup.NEW }
         dupes.clear(); dupes.addAll(flags)
@@ -420,13 +424,13 @@ private fun ImportReviewDialog(vm: PortfolioViewModel, r: com.tj.portfolio.net.E
 
                     // bulk selection matters here: an import can be a hundred rows
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { checks.indices.forEach { checks[it] = true } }) {
+                        TextButton(enabled = checked, onClick = { checks.indices.forEach { checks[it] = true } }) {
                             Text("Select all")
                         }
-                        TextButton(onClick = { checks.indices.forEach { checks[it] = false } }) {
+                        TextButton(enabled = checked, onClick = { checks.indices.forEach { checks[it] = false } }) {
                             Text("None")
                         }
-                        TextButton(onClick = {
+                        TextButton(enabled = checked, onClick = {
                             dupes.forEachIndexed { i, d -> checks[i] = !d }
                         }) { Text("New only") }
                         Spacer(Modifier.weight(1f))
@@ -447,6 +451,9 @@ private fun ImportReviewDialog(vm: PortfolioViewModel, r: com.tj.portfolio.net.E
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(
                                         checked = checks.getOrElse(i) { true },
+                                        // Off until the duplicate check is in: it sets every
+                                        // box, and used to overwrite a tick made before it (F8).
+                                        enabled = checked,
                                         onCheckedChange = { checks[i] = it }
                                     )
                                     Column(Modifier.weight(1f)) {

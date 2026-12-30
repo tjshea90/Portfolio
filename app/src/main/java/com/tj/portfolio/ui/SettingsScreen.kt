@@ -1170,7 +1170,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                 "erased with the app - export a backup too if you want a copy that outlives it.",
             confirmText = "Delete everything",
             onDismiss = { confirmWipe = false },
-            onConfirm = { vm.wipeTransactions(); confirmWipe = false; vm.toast("All transactions deleted") }
+            onConfirm = { vm.wipeTransactions(); confirmWipe = false }
         )
     }
 }
