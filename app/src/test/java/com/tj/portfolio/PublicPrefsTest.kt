@@ -39,7 +39,7 @@ class PublicPrefsTest {
         val want = PublicPrefs(BROKER_PUBLIC, PublicSort.GAIN_PCT, true, true, PublicChart.TOTAL)
         val first = vm()
         first.setPublicPrefs(want)
-        until { com.tj.portfolio.data.Db.get(ApplicationProvider.getApplicationContext()).get(com.tj.portfolio.data.Keys.PUBLIC_CHART) == "total" }
+        until { com.tj.portfolio.data.Db(ApplicationProvider.getApplicationContext()).get(com.tj.portfolio.data.Keys.PUBLIC_CHART) == "total" }
         val second = vm()
         assertEquals(PublicPrefs(), second.publicPrefs.value)      // nothing is read at start-up
         second.loadPublic()
