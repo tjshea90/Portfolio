@@ -402,7 +402,7 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedButton(
-                onClick = { vm.clearOfflinePages(); vm.offline.refreshCacheSize() },
+                onClick = { vm.clearOfflinePages { vm.offline.refreshCacheSize() } },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Delete saved article pages") }
         }

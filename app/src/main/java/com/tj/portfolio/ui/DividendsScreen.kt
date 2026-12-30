@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,6 +43,8 @@ import com.tj.portfolio.domain.DividendReport
 import com.tj.portfolio.domain.Dividends
 import com.tj.portfolio.util.Fmt
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -112,8 +115,10 @@ fun DividendsScreen(
 
     val today = Dividends.etDate(System.currentTimeMillis())
     val priceSig = state.rows.map { ((it.quote?.price ?: 0.0) * 100).roundToLong() }
-    val report = remember(state.txns, state.rows.size, data, priceSig, today) {
-        buildDividendReport(state, data, today)
+    // Off the main thread (F30): a long ledger against years of payments, again at each price change.
+    // The last report stays up until the next one is ready.
+    val report by produceState<DividendReport?>(null, state.txns, state.rows.size, data, priceSig, today) {
+        value = withContext(Dispatchers.Default) { buildDividendReport(state, data, today) }
     }
 
     // No history held for it: nothing is known yet, which is not the same as "pays none" (F12).
@@ -123,7 +128,12 @@ fun DividendsScreen(
         refreshing = pulled && loading,
         onRefresh = { pulled = true; vm.refreshDividends(force = true) }
     ) {
-        DividendsContent(report, heldSymbols.isEmpty(), loading, data.completedAt, others.size, notLoaded, onOpen)
+        val ready = report
+        if (ready == null) Text(
+            "Working out your dividends…", Modifier.fillMaxSize().padding(16.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        else DividendsContent(ready, heldSymbols.isEmpty(), loading, data.completedAt, others.size, notLoaded, onOpen)
     }
 }
 

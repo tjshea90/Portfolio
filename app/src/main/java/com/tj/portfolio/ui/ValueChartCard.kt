@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.tj.portfolio.data.ChartRange
 import com.tj.portfolio.data.ChartSeries
+import com.tj.portfolio.data.PublicSnapshot
 import com.tj.portfolio.data.Txn
 import com.tj.portfolio.data.approxSpanMs
 import com.tj.portfolio.domain.PortfolioHistory
@@ -40,6 +41,32 @@ internal fun rangeChange(s: ChartSeries): Pair<Double, Double?>? {
     val last = s.points.lastOrNull()?.close ?: return null
     val from = if (s.baseline > 0.0) s.baseline else s.points.first().close
     return (last - from) to (if (from > 0.01) (last - from) / from * 100.0 else null)
+}
+
+private class HoldingsKey(val txns: List<Txn>, val snap: PublicSnapshot?, val useAlly: Boolean, val usePublic: Boolean) {
+    fun same(o: HoldingsKey) = txns === o.txns && snap === o.snap && useAlly == o.useAlly && usePublic == o.usePublic
+}
+
+/** The holdings the card last drew from. Main thread only. */
+private var lastHoldings: Pair<HoldingsKey, PortfolioHistory.Holdings>? = null
+
+/** What is held, as events: the ledger, the Public snapshot at its present shares, or both. */
+private fun holdingsOf(txns: List<Txn>, snap: PublicSnapshot?, useAlly: Boolean, usePublic: Boolean): PortfolioHistory.Holdings {
+    var h = if (useAlly) PortfolioHistory.fromLedger(txns) else PortfolioHistory.Holdings(emptyList())
+    if (usePublic && snap != null) {
+        val shares = HashMap<String, Double>()
+        var cash = 0.0
+        snap.accounts.forEach { a ->
+            cash += a.cash
+            a.positions.forEach { p ->
+                // Only plain shares and ETFs have a Yahoo chart; anything else is held flat at its value.
+                if (p.type == "EQUITY" && p.quantity > 0) shares[p.symbol] = (shares[p.symbol] ?: 0.0) + p.quantity
+                else cash += p.value
+            }
+        }
+        h += PortfolioHistory.fromCurrent(shares, cash)
+    }
+    return h
 }
 
 @Composable
@@ -84,23 +111,17 @@ fun ValueChartCard(
         snap?.accounts?.forEach { a -> a.positions.forEach { p -> if (p.quantity > 0 && p.value > 0) m[p.symbol] = p.value / p.quantity } }
         m
     }
-    val holdings = remember(txns, snap, useAlly, usePublic) {
-        var h = if (useAlly) PortfolioHistory.fromLedger(txns) else PortfolioHistory.Holdings(emptyList())
-        if (usePublic && snap != null) {
-            val shares = HashMap<String, Double>()
-            var cash = 0.0
-            snap.accounts.forEach { a ->
-                cash += a.cash
-                a.positions.forEach { p ->
-                    // Only plain shares and ETFs have a Yahoo chart; anything else is held flat at its value.
-                    if (p.type == "EQUITY" && p.quantity > 0) shares[p.symbol] = (shares[p.symbol] ?: 0.0) + p.quantity
-                    else cash += p.value
-                }
-            }
-            h += PortfolioHistory.fromCurrent(shares, cash)
-        }
-        h
+    // Off the main thread (F30): the whole ledger, as dated events. The last answer is kept, so a card
+    // that scrolls back into view has its height at once and the list does not jump.
+    val key = HoldingsKey(txns, snap, useAlly, usePublic)
+    val held by produceState(lastHoldings?.takeIf { it.first.same(key) }, txns, snap, useAlly, usePublic) {
+        if (value?.first?.same(key) == true) return@produceState
+        value = withContext(Dispatchers.Default) { key to holdingsOf(txns, snap, useAlly, usePublic) }
+        lastHoldings = value
     }
+    val holdings = held?.second ?: return
+    // Between two sources the old line must not stand under the new one's total.
+    val current = held?.first?.let { it.useAlly == useAlly && it.usePublic == usePublic } == true
     if (holdings.isEmpty) {
         if (embedded) NoHistory()
         return
@@ -148,7 +169,7 @@ fun ValueChartCard(
             PortfolioHistory.build(holdings, series, range, System.currentTimeMillis(), fallback)
         }
     }
-    val built = builtFor?.takeIf { it.first == range }?.second
+    val built = builtFor?.takeIf { it.first == range && current }?.second
 
     val live = when (source) {
         BROKER_ALLY -> allyEquity

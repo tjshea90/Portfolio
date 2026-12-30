@@ -79,7 +79,7 @@ class IncomeHub(
                     val saved = withContext(Dispatchers.IO) { com.tj.portfolio.net.Indices.decode(db.get(com.tj.portfolio.net.Indices.KEY)) }
                     if (saved.isNotEmpty()) _indices.update { if (it.isEmpty()) saved else it }
                 }
-                val fresh = com.tj.portfolio.net.Indices.fetch()
+                val fresh = withContext(Dispatchers.IO) { com.tj.portfolio.net.Indices.fetch() }
                 if (fresh != null) {
                     val now = System.currentTimeMillis()
                     val merged = _indices.value + fresh.associate { it.symbol to it.copy(updated = now) }

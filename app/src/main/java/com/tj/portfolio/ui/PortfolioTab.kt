@@ -9,6 +9,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,7 +47,9 @@ fun PortfolioTab(
     state: UiState,
     onOpen: (String) -> Unit,
     onOpenNews: (String) -> Unit,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    /** Told when only Public figures are on screen, so no Ally price is asked for (F31). */
+    onPublicOnly: (Boolean) -> Unit = {}
 ) {
     var sub by rememberSaveable { mutableIntStateOf(PF_HOLDINGS) }
     BackHandler(enabled = sub != PF_HOLDINGS) { sub = PF_HOLDINGS }
@@ -72,7 +75,7 @@ fun PortfolioTab(
                 PF_DIVIDENDS -> DividendsScreen(vm, state, onOpen)
                 PF_EARNINGS -> EarningsScreen(vm, state, onOpen)
                 PF_MARKETS -> IndicesScreen(vm)
-                else -> HoldingsWithPublic(vm, state, onOpen, onOpenNews, onSearch)
+                else -> HoldingsWithPublic(vm, state, onOpen, onOpenNews, onSearch, onPublicOnly)
             }
         }
     }
@@ -89,7 +92,8 @@ private fun HoldingsWithPublic(
     state: UiState,
     onOpen: (String) -> Unit,
     onOpenNews: (String) -> Unit,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    onPublicOnly: (Boolean) -> Unit
 ) {
     val pub by vm.publicState.collectAsState()
     val prefs by vm.publicPrefs.collectAsState()
@@ -103,6 +107,10 @@ private fun HoldingsWithPublic(
     // counted as connected and at another after, so on every cold start a connected user's whole
     // holdings screen was torn down and rebuilt (scroll, open panels, chart state lost).
     val shownView = if (pub.connected) view else BROKER_ALLY
+    DisposableEffect(shownView == BROKER_PUBLIC) {
+        onPublicOnly(shownView == BROKER_PUBLIC)
+        onDispose { onPublicOnly(false) }
+    }
     Column(Modifier.fillMaxSize()) {
         if (pub.connected) {
             BrokerChips(view) { vm.setPublicPrefs(prefs.copy(broker = it)) }

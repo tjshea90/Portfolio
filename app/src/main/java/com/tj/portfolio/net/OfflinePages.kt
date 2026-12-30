@@ -45,16 +45,98 @@ object OfflinePages {
         return true
     }
 
+    /** The most of one page that is worked on. A real article is far below it. */
+    private const val MAX_RAW_CHARS = 1_500_000
+
     private val BLOCKS = listOf(
         "script", "style", "noscript", "iframe", "svg", "form", "nav", "header", "footer",
         "aside", "template", "picture", "video", "audio", "canvas", "object", "embed", "button",
         "select", "dialog"
-    ).map { Regex("<$it\\b[^>]*>.*?</$it\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
+    )
 
-    private val COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
-    private val TITLE = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val ARTICLE = Regex("<article\\b[^>]*>(.*)</article\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val BODY = Regex("<body\\b[^>]*>(.*)</body\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    // ---- FOUND BY HAND, NOT BY PATTERN (F32). "<script\b[^>]*>.*?</script>" runs to the end of the
+    // page from every opening tag that is never closed: a broken page of a megabyte took minutes.
+    // Each search below stops for good at the first tag that has no end after it.
+
+    private fun wordChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_'
+
+    /** Where the next "<name" at or after [from] begins, or -1. */
+    private fun openAt(h: String, name: String, from: Int): Int {
+        var i = h.indexOf('<', from)
+        while (i >= 0) {
+            val end = i + 1 + name.length
+            if (h.regionMatches(i + 1, name, 0, name.length, ignoreCase = true) &&
+                (end >= h.length || !wordChar(h[end]))
+            ) return i
+            i = h.indexOf('<', i + 1)
+        }
+        return -1
+    }
+
+    /** The next "</name>" at or after [from] as start and end (past the '>'), or null. */
+    private fun closeAt(h: String, name: String, from: Int): Pair<Int, Int>? {
+        var i = h.indexOf("</", from)
+        while (i >= 0) {
+            if (h.regionMatches(i + 2, name, 0, name.length, ignoreCase = true)) {
+                var e = i + 2 + name.length
+                while (e < h.length && h[e].isWhitespace()) e++
+                if (e < h.length && h[e] == '>') return i to e + 1
+            }
+            i = h.indexOf("</", i + 2)
+        }
+        return null
+    }
+
+    private fun dropBlocks(h: String, name: String): String {
+        var open = openAt(h, name, 0)
+        if (open < 0) return h
+        val sb = StringBuilder(h.length)
+        var done = 0
+        while (open >= 0) {
+            val gt = h.indexOf('>', open)
+            val close = (if (gt < 0) null else closeAt(h, name, gt + 1)) ?: break
+            sb.append(h, done, open)
+            done = close.second
+            open = openAt(h, name, done)
+        }
+        return sb.append(h, done, h.length).toString()
+    }
+
+    private fun dropComments(h: String): String {
+        var open = h.indexOf("<!--")
+        if (open < 0) return h
+        val sb = StringBuilder(h.length)
+        var done = 0
+        while (open >= 0) {
+            val end = h.indexOf("-->", open + 4)
+            if (end < 0) break
+            sb.append(h, done, open)
+            done = end + 3
+            open = h.indexOf("<!--", done)
+        }
+        return sb.append(h, done, h.length).toString()
+    }
+
+    /** What stands between the first <name> and the LAST </name> after it, or null. */
+    private fun inside(h: String, name: String): String? {
+        val open = openAt(h, name, 0)
+        val gt = if (open < 0) -1 else h.indexOf('>', open)
+        if (gt < 0) return null
+        var from = h.length
+        while (true) {
+            val i = h.lastIndexOf("</$name", from, ignoreCase = true)
+            if (i <= gt) return null
+            if (closeAt(h, name, i)?.first == i) return h.substring(gt + 1, i)
+            from = i - 1
+        }
+    }
+
+    /** [tag] replaced up to the last '>' only: after it no tag ends, and looking for one there is what is slow. */
+    private inline fun tags(h: String, work: (String) -> String): String {
+        val end = h.lastIndexOf('>') + 1
+        return work(h.substring(0, end)) + h.substring(end)
+    }
+
     private val TAG = Regex("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>")
     private val HREF = Regex("href\\s*=\\s*([\"'])(.*?)\\1", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val KEEP = setOf(
@@ -66,23 +148,26 @@ object OfflinePages {
 
     /** The page's `<title>`, unescaped and trimmed; blank if none. */
     fun titleOf(html: String): String =
-        TITLE.find(html)?.groupValues?.get(1)?.let { unescape(it.replace(WS, " ")).trim() }.orEmpty()
+        openAt(html, "title", 0).takeIf { it >= 0 }?.let { html.indexOf('>', it) }?.takeIf { it >= 0 }
+            ?.let { gt -> closeAt(html, "title", gt + 1)?.let { html.substring(gt + 1, it.first) } }
+            ?.let { unescape(it.replace(WS, " ")).trim() }.orEmpty()
 
     /** Visible characters left once tags are gone. */
-    fun textLength(html: String): Int = unescape(html.replace(TEXT_STRIP, " ")).replace(WS, " ").trim().length
+    fun textLength(html: String): Int = unescape(tags(html) { it.replace(TEXT_STRIP, " ") }).replace(WS, " ").trim().length
 
     /**
-     * The readable core of [raw] as small, attribute-free HTML, or null when the page has too
+     * The readable core of [page] as small, attribute-free HTML, or null when the page has too
      * little real text to be worth a row (a paywall stub, a JS shell, an error page).
      */
-    fun sanitize(raw: String): String? {
-        var h = COMMENT.replace(raw, "")
-        for (r in BLOCKS) h = r.replace(h, "")
+    fun sanitize(page: String): String? {
+        val raw = page.take(MAX_RAW_CHARS)
+        var h = dropComments(raw)
+        for (name in BLOCKS) h = dropBlocks(h, name)
         // The article element is the cleanest cut; fall back to the body, then to everything.
-        val core = ARTICLE.find(h)?.groupValues?.get(1)?.takeIf { textLength(it) >= MIN_TEXT_CHARS }
-            ?: BODY.find(h)?.groupValues?.get(1)
+        val core = inside(h, "article")?.takeIf { textLength(it) >= MIN_TEXT_CHARS }
+            ?: inside(h, "body")
             ?: h
-        val cleaned = TAG.replace(core) { m ->
+        val cleaned = tags(core) { TAG.replace(it) { m ->
             val closing = m.groupValues[1] == "/"
             val name = m.groupValues[2].lowercase()
             when {
@@ -96,7 +181,7 @@ object OfflinePages {
                 name == "span" || name == "div" || name == "time" -> ""
                 else -> "<$name>"
             }
-        }.replace(WS, " ").trim()
+        } }.replace(WS, " ").trim()
         if (textLength(cleaned) < MIN_TEXT_CHARS) {
             // A JavaScript-rendered page often still ships its text in JSON-LD or <meta>.
             return structured(raw)
@@ -104,7 +189,6 @@ object OfflinePages {
         return if (cleaned.length > MAX_HTML_CHARS) cleaned.substring(0, MAX_HTML_CHARS) else cleaned
     }
 
-    private val JSONLD = Regex("<script[^>]*application/ld\\+json[^>]*>(.*?)</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val BODY_FIELD = Regex("\"articleBody\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOption.DOT_MATCHES_ALL)
     private val META_DESC = listOf(
         Regex("<meta[^>]+(?:property|name)=[\"'](?:og:description|description|twitter:description)[\"'][^>]*content=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE),
@@ -113,18 +197,28 @@ object OfflinePages {
 
     /** The page's own description (og/meta), unescaped; blank if none. */
     fun metaDescription(html: String): String =
-        META_DESC.firstNotNullOfOrNull { it.find(html)?.groupValues?.get(1) }?.let { unescape(it).trim() }.orEmpty()
+        html.take(MAX_RAW_CHARS / 3).let { it.substring(0, it.lastIndexOf('>') + 1) }.let { head -> META_DESC.firstNotNullOfOrNull { it.find(head)?.groupValues?.get(1) } }?.let { unescape(it).trim() }.orEmpty()
 
     /** Article text from JSON-LD `articleBody`, as paragraphs, or null if absent/too short. */
     internal fun structured(raw: String): String? {
-        for (m in JSONLD.findAll(raw)) {
-            val f = BODY_FIELD.find(m.groupValues[1]) ?: continue
+        var open = openAt(raw, "script", 0)
+        while (open >= 0) {
+            val gt = raw.indexOf('>', open)
+            if (gt < 0) return null
+            val close = closeAt(raw, "script", gt + 1) ?: return null
+            val isData = raw.substring(open, gt).contains("application/ld+json", ignoreCase = true)
+            open = openAt(raw, "script", close.second)
+            if (!isData) continue
+            val f = BODY_FIELD.find(raw.substring(gt + 1, close.first)) ?: continue
             val txt = runCatching { org.json.JSONObject("{\"v\":\"" + f.groupValues[1] + "\"}").getString("v") }.getOrNull()
                 ?: continue
             val plain = unescape(txt.replace(TEXT_STRIP, " ")).replace(WS, " ").trim()
             if (plain.length < MIN_TEXT_CHARS) continue
-            return plain.split(Regex("(?<=[.!?])\\s{1,}(?=[A-Z])")).chunked(3)
+            val html = plain.split(Regex("(?<=[.!?])\\s{1,}(?=[A-Z])")).chunked(3)
                 .joinToString("") { "<p>" + escape(it.joinToString(" ")) + "</p>" }
+            if (html.length <= MAX_HTML_CHARS) return html
+            val end = html.lastIndexOf("</p>", MAX_HTML_CHARS - 4)
+            return if (end > 0) html.substring(0, end + 4) else html.substring(0, MAX_HTML_CHARS)
         }
         return null
     }

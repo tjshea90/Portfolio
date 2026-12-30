@@ -631,8 +631,8 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         }
     }.getOrNull()
 
-    /** Store (or refresh) one page. [html] is the sanitised body, not the wrapped document. */
-    fun putOfflinePage(url: String, symbol: String, tier: Int, title: String, html: String, run: Long) {
+    /** Store (or refresh) one page; false when it could not be written (a full disk). [html] is the sanitised body, not the wrapped document. */
+    fun putOfflinePage(url: String, symbol: String, tier: Int, title: String, html: String, run: Long): Boolean =
         runCatching {
             val packed = com.tj.portfolio.net.OfflinePages.pack(html)
             writableDatabase.insertWithOnConflict(
@@ -643,16 +643,19 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
                     put("seen", run); put("bytes", packed.size); put("body", packed)
                 },
                 SQLiteDatabase.CONFLICT_REPLACE
-            )
-        }
-    }
+            ) != -1L
+        }.getOrDefault(false)
 
-    /** Mark pages as still wanted by sync [run] without re-downloading them. */
+    /**
+     * Mark pages as still wanted by sync [run] without re-downloading them. The first touch of a
+     * run SETS the place, later ones can only improve it (F32): the best place ever held used to
+     * stick, so a sold stock's stories outlived the news of what is held now.
+     */
     fun touchOfflinePage(url: String, tier: Int, run: Long) {
         runCatching {
             writableDatabase.execSQL(
-                "UPDATE offline_pages SET seen=?, tier=MIN(tier, ?) WHERE url=?",
-                arrayOf<Any>(run, tier, url)
+                "UPDATE offline_pages SET tier=CASE WHEN seen=? THEN MIN(tier, ?) ELSE ? END, seen=? WHERE url=?",
+                arrayOf<Any>(run, tier, tier, run, url)
             )
         }
     }
@@ -1270,6 +1273,8 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
      */
     private val settingsLock = Any()
 
+    private val MAX_CACHED_SETTING = 4_096
+
     fun invalidateSettings() = synchronized(settingsLock) { settingsCache.clear() }
 
     fun get(key: String, def: String = ""): String {
@@ -1279,7 +1284,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
             settingsCache[key]?.let { return if (it == NO_SETTING) def else it }
             readableDatabase.rawQuery("SELECT v FROM settings WHERE k=?", arrayOf(key)).use { c ->
                 val v = if (c.moveToFirst()) c.getString(0) else null
-                settingsCache[key] = v ?: NO_SETTING
+                cacheSetting(key, v ?: NO_SETTING)
                 return v ?: def
             }
         }
@@ -1287,8 +1292,20 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
 
     fun set(key: String, value: String) = synchronized(settingsLock) {
         writeSetting(writableDatabase, key, value)
-        settingsCache[key] = value
+        cacheSetting(key, value)
     }
+
+    /**
+     * SHORT VALUES ONLY (F28). The settings table also holds whole documents - the research lists,
+     * the insider filings, the Public snapshot - and the cache kept each one ever read, up to
+     * megabytes, for the life of the app. They are read at launch or on a tap, never by a tick, so
+     * they come from the table each time. A longer value also takes out the shorter one before it.
+     */
+    private fun cacheSetting(key: String, value: String) {
+        if (value.length <= MAX_CACHED_SETTING) settingsCache[key] = value else settingsCache.remove(key)
+    }
+
+    internal fun settingIsCached(key: String) = settingsCache.containsKey(key)
 
     /**
      * Several settings in ONE transaction - all written or none (audit PL-10): the day-trading
@@ -1304,7 +1321,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAM
         } finally {
             db.endTransaction()
         }
-        settingsCache.putAll(values)
+        values.forEach { (k, v) -> cacheSetting(k, v) }
     }
 
     /**

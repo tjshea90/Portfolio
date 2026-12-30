@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -99,13 +100,16 @@ class OfflineSync(
 
     @Volatile private var running = false
 
+    /** A page of this run could not be written - said once, in its summary (F32). */
+    @Volatile private var writeFailed = false
+
     /** Start a pass unless one is already running. Returns false when it declined. */
     fun start(mode: Mode): Boolean {
         if (running) return false
         if (!host.online()) {
-            _progress.value = _progress.value.copy(
+            _progress.update { it.copy(
                 lastSummary = "No connection - showing what is already saved on this device."
-            )
+            ) }
             return false
         }
         running = true
@@ -120,12 +124,13 @@ class OfflineSync(
     fun refreshCacheSize() {
         scope().launch(Dispatchers.IO) {
             val n = runCatching { db.offlineCacheBytes() }.getOrDefault(0L)
-            _progress.value = _progress.value.copy(cacheBytes = n)
+            _progress.update { it.copy(cacheBytes = n) }
         }
     }
 
     private suspend fun run(mode: Mode) {
         val runId = System.currentTimeMillis()
+        writeFailed = false
         val conc = if (host.lowRam) 2 else 3
         val gate = Semaphore(conc)
         val held = host.holdings().distinctBy { it.symbol.uppercase() }
@@ -141,16 +146,16 @@ class OfflineSync(
 
         fun phase(name: String) {
             step++
-            _progress.value = _progress.value.copy(
+            _progress.update { it.copy(
                 running = true, mode = mode, phase = name, step = step, steps = totalSteps, pagesSaved = pages
-            )
+            ) }
         }
 
         suspend fun <T> each(items: List<T>, body: suspend (T) -> Unit) = coroutineScope {
             items.map { item -> async { gate.withPermit { try { body(item) } catch (e: CancellationException) { throw e } catch (_: Exception) { } } } }.awaitAll()
         }
 
-        _progress.value = _progress.value.copy(running = true, mode = mode, phase = "Starting", step = 0, steps = totalSteps, pagesSaved = 0)
+        _progress.update { it.copy(running = true, mode = mode, phase = "Starting", step = 0, steps = totalSteps, pagesSaved = 0) }
         try {
             // ---------------------------------------------------- 1. prices + charts (tier 1)
             phase("Prices and charts")
@@ -235,7 +240,7 @@ class OfflineSync(
                 db.enforceOfflineBudget()
             }
             val bytes = withContext(Dispatchers.IO) { runCatching { db.offlineCacheBytes() }.getOrDefault(0L) }
-            _progress.value = _progress.value.copy(
+            _progress.update { it.copy(
                 running = false, phase = "", lastFinishedAt = System.currentTimeMillis(), lastMode = mode,
                 cacheBytes = bytes, pagesSaved = pages,
                 lastSummary = (if (priceOk) "" else "Prices could not be reached - ") +
@@ -243,16 +248,16 @@ class OfflineSync(
                         Mode.FULL -> "Offline refresh finished: ${held.size} holdings, ${watch.size} watched, $pages pages saved, ${mb(bytes)} stored."
                         Mode.LIGHT -> "Light refresh finished: prices, charts and headlines updated."
                         Mode.PRICES -> "Prices refresh finished: ${held.size + watch.size} holdings and watched stocks, prices and charts updated."
-                    })
-            )
+                    }) + (if (writeFailed) " Some pages could not be saved. The tablet may be out of space." else "")
+            ) }
         } catch (e: CancellationException) {
             // Leaving the app mid-pass: nothing was purged (that happens only at the end), so
             // everything saved so far stands.
-            _progress.value = _progress.value.copy(running = false, phase = "", lastSummary = "Refresh interrupted - what was saved is kept.")
+            _progress.update { it.copy(running = false, phase = "", lastSummary = "Refresh interrupted - what was saved is kept.") }
             throw e
         } finally {
             running = false
-            if (_progress.value.running) _progress.value = _progress.value.copy(running = false, phase = "")
+            if (_progress.value.running) _progress.update { it.copy(running = false, phase = "") }
         }
     }
 
@@ -355,9 +360,12 @@ class OfflineSync(
                             n.published
                         )
                         val page = body ?: return@withPermit
-                        withContext(Dispatchers.IO) { db.putOfflinePage(n.url, "", tier, title, page, run) }
+                        if (!withContext(Dispatchers.IO) { db.putOfflinePage(n.url, "", tier, title, page, run) }) {
+                            writeFailed = true
+                            return@withPermit
+                        }
                         synchronized(lock) { room -= page.length / 3; saved++ }
-                        _progress.value = _progress.value.copy(pagesSaved = _progress.value.pagesSaved + 1)
+                        _progress.update { it.copy(pagesSaved = it.pagesSaved + 1) }
                     }
                 }
             }.awaitAll()

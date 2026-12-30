@@ -88,18 +88,18 @@ object Screener {
             // used to return immediately.
             if (r.throttledLocally) continue
             if (!r.ok) continue
-            val parsed = runCatching { parse(listId, r.body) }.getOrDefault(emptyList())
-            if (parsed.isNotEmpty()) return parsed
+            // An empty list is an answer (F31); only a body that is not one asks the other host.
+            parseOrNull(listId, r.body)?.let { return it }
         }
         return emptyList()
     }
 
     /** Split out so it can be tested against a saved response with no network. */
-    internal fun parse(listId: String, body: String): List<ScreenRow> {
-        val res = JSONObject(body).optJSONObject("finance")?.optJSONArray("result")
-            ?: return emptyList()
-        val first = res.optJSONObject(0) ?: return emptyList()
-        val quotes = first.optJSONArray("quotes") ?: return emptyList()
+    internal fun parse(listId: String, body: String): List<ScreenRow> = parseOrNull(listId, body).orEmpty()
+
+    /** Null when the body holds no list at all (cut off, an error document). */
+    internal fun parseOrNull(listId: String, body: String): List<ScreenRow>? {
+        val quotes = quotesOf(body) ?: return null
         val out = ArrayList<ScreenRow>(quotes.length())
         for (i in 0 until quotes.length()) {
             val q = quotes.optJSONObject(i) ?: continue
@@ -151,6 +151,10 @@ object Screener {
         return out
     }
 
+    private fun quotesOf(body: String): org.json.JSONArray? =
+        runCatching { JSONObject(body) }.getOrNull()?.optJSONObject("finance")?.optJSONArray("result")
+            ?.optJSONObject(0)?.optJSONArray("quotes")
+
     /** See [com.tj.portfolio.util.finiteDouble] - the shared NaN/Infinite-guarded optDouble. */
     private fun d(o: JSONObject, key: String): Double = o.finiteDouble(key)
 
@@ -167,16 +171,15 @@ object Screener {
             // Skipped, not abandoned - see the note in `fetch` above (Round 66 audit, H2).
             if (r.throttledLocally) continue
             if (!r.ok) continue
-            val parsed = runCatching { parseTrending(r.body) }.getOrDefault(emptyList())
-            if (parsed.isNotEmpty()) return parsed
+            parseTrendingOrNull(r.body)?.let { return it }
         }
         return emptyList()
     }
 
-    internal fun parseTrending(body: String): List<String> {
-        val res = JSONObject(body).optJSONObject("finance")?.optJSONArray("result")
-            ?: return emptyList()
-        val quotes = res.optJSONObject(0)?.optJSONArray("quotes") ?: return emptyList()
+    internal fun parseTrending(body: String): List<String> = parseTrendingOrNull(body).orEmpty()
+
+    private fun parseTrendingOrNull(body: String): List<String>? {
+        val quotes = quotesOf(body) ?: return null
         val out = ArrayList<String>(quotes.length())
         for (i in 0 until quotes.length()) {
             val s = quotes.optJSONObject(i)?.text("symbol")?.uppercase() ?: continue

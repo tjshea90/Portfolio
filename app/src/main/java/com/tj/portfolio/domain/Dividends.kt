@@ -153,19 +153,27 @@ object Dividends {
      */
     fun sharesEntitled(txns: List<Txn>, symbol: String, exDate: LocalDate): Double {
         val sym = symbol.uppercase()
-        return sharesEntitledOf(txns.filter { it.symbol?.uppercase() == sym }, exDate)
+        return sharesEntitledOf(inOrder(txns.filter { it.symbol?.uppercase() == sym }), exDate)
     }
 
-    /** [sharesEntitled] for rows already narrowed to one symbol (build() groups once). */
-    internal fun sharesEntitledOf(symbolTxns: List<Txn>, exDate: LocalDate): Double {
-        var shares = 0.0
-        var laterSplits = 1.0
+    /** One trade with its New York date worked out. */
+    internal class Dated(val txn: Txn, val day: LocalDate)
+
+    /** One symbol's trades in replay order, dates ready: done once per symbol, not per payment (F30). */
+    internal fun inOrder(symbolTxns: List<Txn>): List<Dated> =
         // Same tie-break as Ledger.replayOrder: on one date a SPLIT is applied first, so a
         // same-day buy is counted in post-split shares, exactly as the ledger holds it.
-        val ordered = symbolTxns
+        symbolTxns
             .sortedWith(compareBy({ it.date }, { if (it.type == TxnType.SPLIT) 0 else 1 }, { it.id }))
-        for (t in ordered) {
-            val d = etDate(t.date)
+            .map { Dated(it, etDate(it.date)) }
+
+    /** [sharesEntitled] for one symbol's trades, from [inOrder]. */
+    internal fun sharesEntitledOf(ordered: List<Dated>, exDate: LocalDate): Double {
+        var shares = 0.0
+        var laterSplits = 1.0
+        for (o in ordered) {
+            val t = o.txn
+            val d = o.day
             when (t.type) {
                 TxnType.BUY -> if (d < exDate) shares += abs(t.quantity)
                 TxnType.SELL -> if (d < exDate) shares = (shares - abs(t.quantity)).coerceAtLeast(0.0)
@@ -345,8 +353,9 @@ object Dividends {
             // month's payment: a monthly payer then showed a received dividend as still to come,
             // and the learned pay lag grew by a month. Newest-first, each payment is claimed by
             // the most recent ex-date it can belong to, and a gap stays a gap.
+            val trades = if (sorted.isEmpty()) emptyList() else inOrder(txnsBySym[sym] ?: emptyList())
             for (e in sorted.asReversed()) {
-                val shares = sharesEntitledOf(txnsBySym[sym] ?: emptyList(), e.exDate)
+                val shares = sharesEntitledOf(trades, e.exDate)
                 if (shares <= EPS) continue
                 val expected = shares * e.amount
                 val hit = unmatched.filter {

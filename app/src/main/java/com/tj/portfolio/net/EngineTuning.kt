@@ -143,13 +143,23 @@ object EngineTuning {
      * last entry's result), not the original under a tuned version number (DA-11 c).
      */
     fun load(engineJson: String?, historyJson: String?, logVersion: Int = 0): State {
-        val e = runCatching { JSONObject(engineJson ?: "") }.getOrNull()
-        val h = runCatching { JSONArray(historyJson ?: "") }.getOrNull()
+        return load(
+            runCatching { JSONObject(engineJson ?: "") }.getOrNull(),
+            runCatching { JSONArray(historyJson ?: "") }.getOrNull(), logVersion
+        )
+    }
+
+    /** The version as stored, before a log label can move it on. */
+    fun storedVersion(e: JSONObject?, history: List<HistoryEntry>): Int =
+        maxOf(e?.optInt("version", 0) ?: 0, history.maxOfOrNull { it.version } ?: 0)
+
+    /** [load] for a caller that has parsed the two texts already. */
+    fun load(e: JSONObject?, h: JSONArray?, logVersion: Int): State {
         val history = h?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(HistoryEntry::fromJson) } }.orEmpty()
         val stored = e?.optJSONObject("params")
         return State(
             params = if (stored != null) DayTradingParams.fromJson(stored) else history.lastOrNull()?.paramsAfter ?: DayTradingParams.DEFAULTS,
-            version = maxOf(e?.optInt("version", 0) ?: 0, history.maxOfOrNull { it.version } ?: 0)
+            version = storedVersion(e, history)
                 .let { v -> if (logVersion > v) logVersion + 1 else v },
             history = history
         )

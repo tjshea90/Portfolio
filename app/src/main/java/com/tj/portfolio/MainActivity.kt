@@ -60,6 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -155,10 +159,12 @@ class MainActivity : ComponentActivity() {
         // by a process death mid-import is picked up the next time the app opens at all,
         // instead of waiting - stale - behind the next share. An empty queue costs one
         // directory listing; `ShareInbox.next` drops anything older than a day.
-        if (i?.action != com.tj.portfolio.util.ShareInbox.ACTION_IMPORT &&
-            !com.tj.portfolio.util.ShareInbox.hasQueued(this)
-        ) return
-        androidx.lifecycle.ViewModelProvider(this)[PortfolioViewModel::class.java].importSharedInbox()
+        fun import() = androidx.lifecycle.ViewModelProvider(this)[PortfolioViewModel::class.java].importSharedInbox()
+        if (i?.action == com.tj.portfolio.util.ShareInbox.ACTION_IMPORT) import()
+        // The listing reads the disk, so not on the start's own thread (F29).
+        else lifecycleScope.launch {
+            if (withContext(Dispatchers.IO) { com.tj.portfolio.util.ShareInbox.hasQueued(applicationContext) }) import()
+        }
     }
 
     /**
@@ -313,9 +319,9 @@ fun App() {
         if (i != tab) {
             if (tabHistory.lastOrNull() != tab) tabHistory.add(tab)
             if (tabHistory.size > 16) tabHistory.removeAt(0)
+            vm.setLastTab(i)
         }
         tab = i
-        vm.setLastTab(i)
         detail = null
         detailStack.clear()
         detailToNews = false
@@ -438,7 +444,8 @@ fun App() {
      */
     val detailNow = detail
     val readerNow = reader
-    val scope: VisibleScope = remember(tab, detailNow, readerNow, searching, watchSubTab) {
+    var publicOnly by remember { mutableStateOf(false) }
+    val scope: VisibleScope = remember(tab, detailNow, readerNow, searching, watchSubTab, publicOnly) {
         // The decision itself lives in VisibleScope.choose so it can be tested; this call
         // site only knows the navigation state. Research draws its prices from the screener
         // payload and shows no watchlist row, so it polls nothing.
@@ -448,7 +455,8 @@ fun App() {
             detail = detailNow,
             onPortfolioTab = tab == TAB_PORTFOLIO,
             onWatchTab = tab == TAB_WATCHLIST,
-            researchShowing = watchSubTab == WATCH_RESEARCH
+            researchShowing = watchSubTab == WATCH_RESEARCH,
+            publicOnly = publicOnly
         )
     }
     LaunchedEffect(scope) { vm.setVisibleScope(scope) }
@@ -469,7 +477,8 @@ fun App() {
             visible = com.tj.portfolio.ui.feedListVisible(
                 onFeedTab = tab == TAB_FEED, detail = detailNow, readerOpen = readerNow != null
             ),
-            detailSymbol = detailNow
+            // Behind an open article nobody reads the stock page's headlines (F31).
+            detailSymbol = detailNow.takeIf { readerNow == null }
         )
     }
 
@@ -570,7 +579,8 @@ fun App() {
                             vm, state,
                             onOpen = { detail = it; detailToNews = false },
                             onOpenNews = { detail = it; detailToNews = true },
-                            onSearch = { searching = true }
+                            onSearch = { searching = true },
+                            onPublicOnly = { publicOnly = it }
                         )
 
                         TAB_WATCHLIST -> WatchTab(

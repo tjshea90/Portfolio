@@ -371,11 +371,14 @@ sealed interface VisibleScope {
             detail: String?,
             onPortfolioTab: Boolean,
             onWatchTab: Boolean,
-            researchShowing: Boolean
+            researchShowing: Boolean,
+            /** The Portfolio tab shows the Public view alone: none of the Ally prices are drawn (F31). */
+            publicOnly: Boolean = false
         ): VisibleScope = when {
             readerOpen -> None
             searching -> None
             detail != null -> Detail(detail)
+            onPortfolioTab && publicOnly -> None
             onPortfolioTab -> Portfolio
             onWatchTab && researchShowing -> None
             onWatchTab -> Watchlist
@@ -438,6 +441,7 @@ fun spinnerShouldShow(
  * the device is critically short - releasing here is what avoids being killed outright.
  */
 private const val TRIM_RUNNING_CRITICAL = 15
+private const val TRIM_RUNNING_LOW = 10
 
 /** `ComponentCallbacks2.TRIM_MEMORY_BACKGROUND` - the highest level Android 14+ delivers (L-4). */
 private const val TRIM_BACKGROUND = 40
@@ -2152,6 +2156,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * open stock's headlines; opening the Feed asks [feedTriedAt], which that pass does not move.
      */
     @Volatile private var feedTriedAt = 0L
+    private var trimmedOpenAt = 0L
+    @Volatile private var lastTabNow = 0
     @Volatile private var feedPassAt = 0L
 
     /** The first screen counts as arriving: the app can start on the Feed (F22). */
@@ -2738,6 +2744,13 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         // front of disk or a cheap recompute. Charts, sparklines, headlines and the feed stay,
         // which is the whole reason the 60 threshold exists (no blank screen after a switch).
         // NOT `insiderDocs`: it is memory-only, and dropping it costs ~100 SEC requests.
+        // WITH THE APP OPEN, "memory is short" (10) and "very short" (15) freed nothing at all (F28).
+        // The same invisible copies go then, at most once a minute - Android repeats these.
+        if (level == TRIM_RUNNING_LOW || level == TRIM_RUNNING_CRITICAL) {
+            val now = System.currentTimeMillis()
+            if (now - trimmedOpenAt !in 0 until 60_000L) { trimmedOpenAt = now; releaseInvisibleCaches() }
+            return
+        }
         if (level >= TRIM_BACKGROUND && level < TRIM_MODERATE) {
             releaseInvisibleCaches()
             return
@@ -3333,7 +3346,14 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reloadSavedUrls() { viewModelScope.launch(Dispatchers.IO) { _savedUrls.value = db.savedPageUrls() } }
 
-    fun clearOfflinePages() { viewModelScope.launch(Dispatchers.IO) { db.clearOfflinePages(); _savedUrls.value = emptySet() } }
+    /** [onDone] runs on the main thread once the pages are gone, so a size read there is the new one. */
+    fun clearOfflinePages(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { db.clearOfflinePages() }
+            _savedUrls.value = emptySet()
+            onDone()
+        }
+    }
 
     // ============================================================ RECOMMENDATION
 
@@ -3731,8 +3751,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSort(mode: String) {
         sortMode = mode
-        db.set(Keys.SORT_MODE, mode)
-        recompute()
+        viewModelScope.launch(Dispatchers.IO) { runCatching { db.set(Keys.SORT_MODE, sortMode) } }
+        reprice()   // another order, not other data: the ledger is not replayed (F29)
     }
 
     fun toast(msg: String?) { _toast.value = msg }
@@ -4256,8 +4276,11 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         val spark = if (fresh.spark.isEmpty() && carried.isNotEmpty() &&
             fresh.marketState == "OPEN" && fresh.price > 0 && carried.last() != fresh.price
         ) carried.dropLast(1) + fresh.price else carried
-        return if (name == fresh.name && spark === fresh.spark) fresh
-        else fresh.copy(name = name, spark = spark)
+        // What KIND of thing it is does not change either, and only the batch says it: a mutual fund
+        // answered by a fallback source would otherwise be judged as a stock with an old price (F20).
+        val type = fresh.quoteType.ifBlank { old.quoteType }
+        return if (name == fresh.name && spark === fresh.spark && type == fresh.quoteType) fresh
+        else fresh.copy(name = name, spark = spark, quoteType = type)
     }
 
     /**
@@ -4394,8 +4417,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     private fun allTrackedSymbols(): List<String> {
         val fromRows = _ui.value.rows.map { it.symbol }
         return if (fromRows.isNotEmpty()) fromRows
-        else (Ledger.positions(db.allTxns(), db.overrides(), costMethod(), repairBelowId = replayRepairBelowId(), repairRanges = replayRepairRanges())
-            .filter { it.shares > 1e-9 }.map { it.symbol } + db.watchlist()).distinct()
+        // The ledger as last read (F29), not the whole transactions table again on the main thread.
+        else (cachedPositions.filter { it.shares > 1e-9 }.map { it.symbol } + cachedWatch.map { it.symbol }).distinct()
     }
 
     /**
@@ -6872,9 +6895,12 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
      * to disk only when the held copy was already due for a refresh, so a 30-second sweep does
      * not turn into a database write per row every 30 seconds. Main thread.
      */
-    private fun adoptRecentD1(symbol: String): Boolean {
+    private suspend fun adoptRecentD1(symbol: String): Boolean {
         val sym = symbol.uppercase()
-        val fresh = com.tj.portfolio.net.ChartFeed.recentSeries(sym, ChartRange.D1) ?: return false
+        // Parsed off the main thread (F29): it is a whole chart body, for each row of the sweep.
+        val fresh = withContext(Dispatchers.Default) {
+            com.tj.portfolio.net.ChartFeed.recentSeries(sym, ChartRange.D1)
+        } ?: return false
         val key = chartKey(sym, ChartRange.D1)
         val held = _charts.value[key]
         if (held != null && held.fetched >= fresh.fetched) return true
@@ -7763,7 +7789,11 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         db.set(Keys.RESEARCH_TAB, i.coerceIn(0, researchTabMax()).toString())
 
     fun lastTab(): Int = db.get(Keys.LAST_TAB, "0").toIntOrNull() ?: 0
-    fun setLastTab(i: Int) = db.set(Keys.LAST_TAB, i.toString())
+    /** Written off the main thread. The write reads the field, so of two quick taps the last one stands. */
+    fun setLastTab(i: Int) {
+        lastTabNow = i
+        viewModelScope.launch(Dispatchers.IO) { runCatching { db.set(Keys.LAST_TAB, lastTabNow.toString()) } }
+    }
 
     /**
      * The Feed tab's own filter/scope/source chips, persisted for the same reason
@@ -9369,11 +9399,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         watchedSymbols().toList().sorted()
     )
 
-    fun researchPromptFile(): String = com.tj.portfolio.net.ResearchBridge.prompt(
-        visibleResearch(),
-        heldSymbols().toList().sorted(),
-        watchedSymbols().toList().sorted()
-    )
+    fun researchPromptFile(set: com.tj.portfolio.data.ResearchSet = visibleResearch(), held: Set<String> = heldSymbols()): String =
+        com.tj.portfolio.net.ResearchBridge.prompt(set, held.toList().sorted(), watchedSymbols().toList().sorted())
 
     /** Write the offline prompt file - one fixed name, replaced, same as the other two. */
     fun writeResearchPrompt(onDone: (PromptOut) -> Unit) {
@@ -9382,9 +9409,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            val body = researchPromptFile()
+            // The state here, the building of a text of tens of KB off the main thread (F29).
+            val set = visibleResearch(); val held = heldSymbols()
             val out = withContext(Dispatchers.IO) {
-                runCatching { deliverPrompt(com.tj.portfolio.net.ResearchBridge.PROMPT_FILE, body) }
+                runCatching { deliverPrompt(com.tj.portfolio.net.ResearchBridge.PROMPT_FILE, researchPromptFile(set, held)) }
                     .getOrElse { PromptOut("Couldn't build the prompt file: ${it.message}", null) }
             }
             onDone(out)
@@ -9563,11 +9591,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         liveAt = dayTradingLiveAt
     )
 
-    fun dayTradingPromptFile(): String = com.tj.portfolio.net.DayTradingBridge.prompt(
-        dayTradingSet(),
-        heldSymbols().toList().sorted(),
-        watchedSymbols().toList().sorted(),
-        liveAt = dayTradingLiveAt
+    fun dayTradingPromptFile(set: com.tj.portfolio.data.ResearchSet = dayTradingSet(), held: Set<String> = heldSymbols(),
+        liveAt: Long = dayTradingLiveAt): String = com.tj.portfolio.net.DayTradingBridge.prompt(
+        set, held.toList().sorted(), watchedSymbols().toList().sorted(), liveAt = liveAt
     )
 
     /** Write the offline prompt file - one fixed name, replaced, same as [writeResearchPrompt]. */
@@ -9577,9 +9603,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            val body = dayTradingPromptFile()
+            val set = dayTradingSet(); val held = heldSymbols(); val liveAt = dayTradingLiveAt   // as in writeResearchPrompt
             val out = withContext(Dispatchers.IO) {
-                runCatching { deliverPrompt(com.tj.portfolio.net.DayTradingBridge.PROMPT_FILE, body) }
+                runCatching { deliverPrompt(com.tj.portfolio.net.DayTradingBridge.PROMPT_FILE, dayTradingPromptFile(set, held, liveAt)) }
                     .getOrElse { PromptOut("Couldn't build the prompt file: ${it.message}", null) }
             }
             onDone(out)
@@ -9602,17 +9628,20 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         val engineJson = runCatching { db.get(Keys.DT_ENGINE) }.getOrNull()
         val historyJson = runCatching { db.get(Keys.DT_ENGINE_HISTORY) }.getOrNull()
         val logVersion = runCatching { db.dayTradingLogMaxEngineVersion() }.getOrDefault(0)
-        val st = com.tj.portfolio.net.EngineTuning.load(engineJson, historyJson, logVersion)
+        // Each text is parsed once (F29); the history runs to hundreds of KB.
+        val engineObj = runCatching { org.json.JSONObject(engineJson ?: "") }.getOrNull()
+        val historyArr = runCatching { org.json.JSONArray(historyJson ?: "") }.getOrNull()
+        val st = com.tj.portfolio.net.EngineTuning.load(engineObj, historyArr, logVersion)
         com.tj.portfolio.net.DayTradingEngine.install(st.params, st.version)
         _engine.value = st
         // A STORED VALUE THAT DOES NOT PARSE IS TREATED LIKE A MISSING ONE (audit R2T-24): the backup
         // files are read, never overwritten from a state rebuilt out of a damaged row.
-        val engineOk = engineJson.isNullOrBlank() || runCatching { org.json.JSONObject(engineJson) }.isSuccess
-        val historyOk = historyJson.isNullOrBlank() || runCatching { org.json.JSONArray(historyJson) }.isSuccess
+        val engineOk = engineJson.isNullOrBlank() || engineObj != null
+        val historyOk = historyJson.isNullOrBlank() || historyArr != null
         val corrupt = !engineOk || !historyOk
         val stored = !corrupt && (!engineJson.isNullOrBlank() || !historyJson.isNullOrBlank())
         // A version moved past the log's labels is stored, so it stays that number next launch.
-        if (stored && st.version != com.tj.portfolio.net.EngineTuning.load(engineJson, historyJson).version)
+        if (stored && st.version != com.tj.portfolio.net.EngineTuning.storedVersion(engineObj, st.history))
             runCatching { db.set(Keys.DT_ENGINE, st.engineJson()) }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -9927,7 +9956,8 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         val known = cur.dayTrading.map { it.symbol }.toSet()
         val kept = parsed.picks.map { it.symbol }.distinct()
         val added = kept.count { it !in known }
-        val dropped = known.count { it !in kept.toSet() }
+        val keptSet = kept.toSet()
+        val dropped = known.count { it !in keptSet }
         // Anything Claude ADDED has no price yet - the fill gives it one, and the live
         // technicals sweep computes the app's own plan for it on the next tick if Claude did
         // not supply usable levels of its own.
