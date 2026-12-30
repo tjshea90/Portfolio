@@ -179,9 +179,25 @@ class RefreshLevelViewModelTest {
             vm.chartLoading.value.isEmpty() && !vm.ui.value.loading && !vm.offline.progress.value.running
     }
 
+    /**
+     * While set, every answer waits for it. Instant answers could finish a whole refresh inside the
+     * call that started it on a busy machine, before a test had looked at "while it is running".
+     */
+    @Volatile private var gate: java.util.concurrent.CountDownLatch? = null
+
+    private fun whileAnswersWait(look: () -> Unit) {
+        val g = java.util.concurrent.CountDownLatch(1)
+        gate = g
+        try { look() } finally { gate = null; g.countDown() }
+    }
+
     private fun record(): MutableList<String> {
         val seen = java.util.Collections.synchronizedList(ArrayList<String>())
-        Http.scriptedForTests = { url -> seen.add(url); null }     // null = the ordinary offline answer
+        Http.scriptedForTests = { url ->
+            seen.add(url)
+            gate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            null                                                   // null = the ordinary offline answer
+        }
         return seen
     }
 
@@ -233,8 +249,10 @@ class RefreshLevelViewModelTest {
 
         val lastRefresh = vm.ui.value.lastRefresh
         val passesBefore = vm.offline.progress.value.lastFinishedAt
-        vm.refreshStock("NVDA", ChartRange.D1)
-        assertEquals("the page's own spinner is up at once", setOf("NVDA"), vm.stockRefreshing.value)
+        whileAnswersWait {
+            vm.refreshStock("NVDA", ChartRange.D1)
+            assertEquals("the page's own spinner is up at once", setOf("NVDA"), vm.stockRefreshing.value)
+        }
         quiet(vm)
 
         assertTrue("something was fetched for NVDA", seen.any { mentions(it, "NVDA") })
@@ -264,9 +282,11 @@ class RefreshLevelViewModelTest {
         val vm = vm()
         buy(vm, "NVDA")
         record()
-        vm.refreshStock("NVDA", ChartRange.D1)
-        vm.refreshStock("NVDA", ChartRange.D1)
-        assertEquals("while the first is running", setOf("NVDA"), vm.stockRefreshing.value)
+        whileAnswersWait {
+            vm.refreshStock("NVDA", ChartRange.D1)
+            vm.refreshStock("NVDA", ChartRange.D1)
+            assertEquals("while the first is running", setOf("NVDA"), vm.stockRefreshing.value)
+        }
         quiet(vm)
         assertTrue(vm.stockRefreshing.value.isEmpty())
         // ...and it can be run again afterwards.
