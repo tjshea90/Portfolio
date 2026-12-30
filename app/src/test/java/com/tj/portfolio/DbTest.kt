@@ -114,21 +114,24 @@ class DbTest {
 
     @Test fun `setWatchBaseline writes once and a second call cannot move it`() {
         db.addWatch("NVDA")
-        db.setWatchBaseline("nvda", 227.44)
+        val at = db.watchlistEntries().single().addedAt
+        db.setWatchBaseline("nvda", at, 227.44)
         assertEquals(227.44, db.watchlistEntries().single().addedPrice, 1e-9)
-        // A second resolution (a re-run, a bug, a race) is a plain overwrite rather than a
-        // no-op - see setWatchBaseline's own note on why that is still safe: the caller
-        // ([PortfolioViewModel.resolveWatchBaselines]) is what guarantees this never actually
-        // happens for a symbol already resolved, not this function.
-        db.setWatchBaseline("NVDA", 300.0)
-        assertEquals(300.0, db.watchlistEntries().single().addedPrice, 1e-9)
+        // F19: a filled anchor is never moved, and one looked up for an entry that has since
+        // been removed and added again (another `added`) never lands on the new entry.
+        db.setWatchBaseline("NVDA", at, 300.0)
+        assertEquals(227.44, db.watchlistEntries().single().addedPrice, 1e-9)
+        db.addWatchWithAnchor("AMD", 1_000L, 0.0)
+        db.setWatchBaseline("AMD", 999L, 50.0)
+        assertEquals(0.0, db.watchlistEntries().first { it.symbol == "AMD" }.addedPrice, 1e-9)
     }
 
     @Test fun `setWatchBaseline ignores a non-positive or non-finite price`() {
         db.addWatch("NVDA")
-        db.setWatchBaseline("NVDA", 0.0)
-        db.setWatchBaseline("NVDA", -5.0)
-        db.setWatchBaseline("NVDA", Double.NaN)
+        val at = db.watchlistEntries().single().addedAt
+        db.setWatchBaseline("NVDA", at, 0.0)
+        db.setWatchBaseline("NVDA", at, -5.0)
+        db.setWatchBaseline("NVDA", at, Double.NaN)
         assertEquals(0.0, db.watchlistEntries().single().addedPrice, 1e-9)
     }
 
@@ -318,11 +321,13 @@ class DbTest {
                 put("symbol", "NVDA"); put("avgCost", "not a number"); put("shares", 5)
             }))
         }.toString()
-        db.restoreJson(json, replace = true)
-        val ov = db.overrides()["NVDA"]
-        assertNotNull(ov)
-        assertNull("a NaN avgCost was stored and will render every total as NaN", ov!!.avgCost)
-        assertEquals(5.0, ov.shares!!, 1e-9)
+        // F1: a Replace stops at the unreadable number and says where; a Merge skips that row.
+        val r = db.restoreJson(json, replace = true)
+        assertTrue(r.error, r.error!!.contains("NVDA") && r.error!!.contains("avgCost"))
+        val m = db.restoreJson(json, replace = false)
+        assertNull(m.error)
+        assertTrue(m.warning, m.warning!!.contains("unreadable number"))
+        assertNull("a NaN avgCost was stored and will render every total as NaN", db.overrides()["NVDA"])
     }
 
     @Test fun `merge does not clobber a live preference with a stale one`() {

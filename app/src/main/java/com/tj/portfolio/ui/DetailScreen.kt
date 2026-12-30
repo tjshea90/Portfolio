@@ -1050,11 +1050,10 @@ fun DetailScreen(
         vm, state, pending,
         onOpen = { },
         onNews = { },
+        // The delete runs in the background (F3) and may refuse (no snapshot, no space), so this
+        // page closes when the symbol has really gone, not when the button was pressed.
+        onDeleting = { deleteAsked = true },
         onDone = {
-            // The delete runs in the background now (F3), and may refuse (no snapshot, no space) -
-            // so this page closes when the symbol has really gone, not when the button was
-            // pressed. See the effect below. "No row" is only an answer for a symbol that had one.
-            if (pending?.action == RowAction.DELETE && state.rows.any { it.symbol == symbol }) deleteAsked = true
             pending = null
         }
     )

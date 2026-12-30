@@ -181,6 +181,49 @@ class RestoreMergeTest {
         )
     }
 
+    // ---- F2 (2026-12-30): the loose screenshot match is not for two typed trades.
+
+    @Test fun `two different buys on one day are both kept by a merge`() {
+        db.insertTxn(buy("AAPL", 1.0, 100.75, -100.75))
+        val json = db.exportJson()
+        db.allTxns().forEach { db.deleteTxn(it.id) }
+        db.insertTxn(buy("AAPL", 1.0, 100.0, -100.0))
+        val r = db.restoreJson(json, replace = false)
+        assertEquals(2, db.allTxns().size)
+        assertEquals(0, r.nearIdentical)
+        // and the same file again adds nothing
+        db.restoreJson(json, replace = false)
+        assertEquals(2, db.allTxns().size)
+    }
+
+    @Test fun `a second reading of a screenshot row, or a corrected fee, is still one trade`() {
+        db.insertTxn(buy("AAPL", 1.0, 100.75, -100.75).copy(source = "SCREENSHOT"))
+        db.insertTxn(buy("MSFT", 2.0, 50.0, -100.5).copy(fees = 0.5))
+        val json = db.exportJson()
+        db.allTxns().forEach { db.deleteTxn(it.id) }
+        db.insertTxn(buy("AAPL", 1.0, 100.0, -100.0))
+        db.insertTxn(buy("MSFT", 2.0, 50.0, -100.0))
+        val r = db.restoreJson(json, replace = false)
+        assertEquals(2, db.allTxns().size)
+        assertEquals(2, r.nearIdentical)
+        assertTrue(r.summary(), r.summary().contains("2 near-identical rows were not added again"))
+    }
+
+    @Test fun `the two clock-change days are one day each`() {
+        val was = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+        try {
+            fun at(y: Int, mo: Int, d: Int, h: Int) = java.util.GregorianCalendar(y, mo - 1, d, h, 30).timeInMillis
+            // 25 hours: 23:30 is past "midnight + 24 h"
+            val late = deposit(500.0).copy(date = at(2026, 11, 1, 23))
+            db.insertTxn(deposit(500.0).copy(date = at(2026, 11, 1, 0)))
+            assertTrue(db.txnExists(late))
+            // 23 hours: 00:30 the NEXT day is inside "midnight + 24 h"
+            db.insertTxn(deposit(700.0).copy(date = at(2026, 3, 9, 0)))
+            assertTrue(!db.txnExists(deposit(700.0).copy(date = at(2026, 3, 8, 12))))
+        } finally { java.util.TimeZone.setDefault(was) }
+    }
+
     /** `replace = true` was never affected, and must stay exact. */
     @Test fun `a replace restore is exact`() {
         db.insertTxn(deposit(500.0))

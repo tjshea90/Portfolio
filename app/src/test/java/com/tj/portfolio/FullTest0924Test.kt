@@ -889,8 +889,10 @@ class FullTest0924Test {
         db.insertTxn(txn("INF"))
         val root = org.json.JSONObject(db.exportJson())
         root.getJSONArray("transactions").getJSONObject(0).put("price", "Infinity")
+        // F1: not stored as 0 any more either - the Replace is refused and nothing changes.
         val r = db.restoreJson(root.toString(), replace = true)
-        assertNull(r.error)
+        assertTrue(r.error!!.contains("price"))
+        assertNull(db.restoreJson(root.toString(), replace = false).error)
         val again = db.exportJson()          // threw on the stored Infinity before the fix
         assertTrue(again.contains("INF"))
         db.close()

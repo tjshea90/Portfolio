@@ -317,6 +317,93 @@ class RestoreSafetyTest {
         assertEquals(0, r.dayTrading)
     }
 
+    // ---- F1: every section, not only the transactions (2026-12-30)
+
+    @Test fun `a missing or short section stops a replace before anything is deleted`() {
+        seedLedger()
+        db.setOverride(Override("AAPL", avgCost = 150.0, shares = 10.0))
+        db.addWatch("MSFT")
+        db.recordImport(3, 0, day, day, "SCREENSHOT")
+        val json = db.exportJson()
+        for (key in listOf("overrides", "watchlist", "imports")) {
+            val gone = JSONObject(json).apply { remove(key) }
+            val r = db.restoreJson(gone.toString(), replace = true)
+            assertTrue("$key: ${r.error}", r.error!!.contains("Nothing was changed"))
+            val empty = JSONObject(json).apply { put(key, JSONArray()) }
+            assertNotNull(key, db.restoreJson(empty.toString(), replace = true).error)
+        }
+        assertEquals(1, db.overrides().size)
+        assertEquals(1, db.watchlist().size)
+        assertEquals(1, db.importCount())
+    }
+
+    @Test fun `an old file without a manifest leaves a table it does not mention alone`() {
+        seedLedger()
+        db.setOverride(Override("AAPL", avgCost = 150.0, shares = 10.0))
+        db.addWatch("MSFT")
+        val old = JSONObject(db.exportJson()).apply {
+            remove("counts"); remove("overrides"); put("watchlist", JSONArray())
+        }
+        val r = db.restoreJson(old.toString(), replace = true)
+        assertNull(r.error)
+        assertEquals("no section, no manifest: left as it was", 1, db.overrides().size)
+        assertEquals("an empty list clears", 0, db.watchlist().size)
+    }
+
+    @Test fun `text as an amount stops a replace and is skipped and reported by a merge`() {
+        val before = seedLedger()
+        val root = JSONObject(db.exportJson())
+        root.getJSONArray("transactions").getJSONObject(1).put("amount", "abc")
+        val r = db.restoreJson(root.toString(), replace = true)
+        assertTrue(r.error, r.error!!.contains("amount"))
+        assertEquals(before, db.allTxns().size)
+
+        db.close(); app.deleteDatabase(Db.DB_NAME); db = Db(app)
+        val m = db.restoreJson(root.toString(), replace = false)
+        assertNull(m.error)
+        assertEquals(before - 1, db.allTxns().size)
+        assertTrue(m.warning, m.warning!!.startsWith("1 row had an unreadable number"))
+        assertTrue("no second warning for the same row", !m.warning!!.contains("the file lists"))
+    }
+
+    @Test fun `one damaged day-trading plan of three is reported`() {
+        seedLedger()
+        for (i in 1..3) logPick("S$i", "2026-09-1$i")
+        val root = JSONObject(db.exportJson())
+        root.getJSONArray("dayTradingLog").getJSONObject(1).put("entry", "x")
+        db.close(); app.deleteDatabase(Db.DB_NAME); db = Db(app)
+        val r = db.restoreJson(root.toString(), replace = true)
+        assertNull(r.error)
+        assertTrue(r.warning, r.warning!!.contains("only 2 were readable"))
+        // and a complete one, twice, does not warn
+        val full = db.exportJson()
+        assertNull(db.restoreJson(full, replace = false).warning)
+    }
+
+    @Test fun `only watchlist symbols that really went in are counted`() {
+        seedLedger(); db.addWatch("MSFT")
+        val json = db.exportJson()
+        assertEquals(0, db.restoreJson(json, replace = false).watchlist)
+        assertEquals(1, db.restoreJson(json, replace = true).watchlist)
+    }
+
+    // ---- F3: the bulk deletes are all or nothing
+
+    @Test fun `deleteSymbolAll and wipeLedger take everything they name and nothing else`() {
+        seedLedger()
+        db.setOverride(Override("ONDS", avgCost = 1.0, shares = null)); db.addWatch("ONDS"); db.addWatch("MSFT")
+        assertEquals(2, db.deleteSymbolAll("onds"))
+        assertTrue(db.allTxns().none { it.symbol == "ONDS" })
+        assertTrue(db.overrides().isEmpty())
+        assertEquals(listOf("MSFT"), db.watchlist())
+        db.set(com.tj.portfolio.data.Keys.LAST_TXN_COUNT, "9")
+        db.setOverride(Override("VTI", avgCost = 1.0, shares = null))
+        db.wipeLedger()
+        assertEquals(0, db.txnCount()); assertTrue(db.overrides().isEmpty())
+        assertEquals("0", db.get(com.tj.portfolio.data.Keys.LAST_TXN_COUNT))
+        assertEquals(listOf("MSFT"), db.watchlist())
+    }
+
     @Test fun `a file that is not a backup at all is still refused for both modes`() {
         val before = seedLedger()
         val junk = JSONObject().put("hello", "world").toString()

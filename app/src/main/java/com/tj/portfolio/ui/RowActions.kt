@@ -51,6 +51,8 @@ fun RowActionHost(
     pending: PendingAction?,
     onOpen: (String) -> Unit,
     onNews: (String) -> Unit,
+    /** The delete was CONFIRMED (it runs in the background) - [onDone] also comes on a cancel. */
+    onDeleting: () -> Unit = {},
     onDone: () -> Unit
 ) {
     if (pending == null) return
@@ -104,6 +106,7 @@ fun RowActionHost(
             confirmText = "Delete $symbol",
             onDismiss = onDone,
             onConfirm = {
+                onDeleting()
                 vm.deleteSymbol(symbol)   // works in the background and says how it ended
                 onDone()
             }

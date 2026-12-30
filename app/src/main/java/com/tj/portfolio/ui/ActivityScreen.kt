@@ -346,7 +346,8 @@ private fun ImportReviewDialog(vm: PortfolioViewModel, r: com.tj.portfolio.net.E
     val checks = remember(r) {
         mutableStateListOf<Boolean>().apply { r.transactions.forEach { add(true) } }
     }
-    lastSeen[0] = r to checks
+    // Only once the check has set them: before that they are all ticked, duplicates included.
+    if (checked) lastSeen[0] = r to checks
     LaunchedEffect(r) {
         // A failed look-up must not leave the boxes locked: every row then counts as new.
         val kinds = runCatching { vm.duplicateFlags(r.transactions) }.getOrElse {
