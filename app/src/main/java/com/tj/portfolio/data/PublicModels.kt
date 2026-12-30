@@ -29,7 +29,9 @@ data class PublicAccount(
     val cash: Double,
     val buyingPower: Double,
     val positions: List<PublicPosition>,
-    val orders: List<PublicOrder>
+    val orders: List<PublicOrder>,
+    /** When these figures were read, when that is not the snapshot's own time (F6); 0 = it is. */
+    val asOf: Long = 0L
 ) {
     val dayGain: Double get() = positions.sumOf { it.dayGain }
     val label: String get() = name.ifBlank { type.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() } }
@@ -60,6 +62,47 @@ data class PublicLots(val accountId: String, val shortTerm: Double, val longTerm
 /** Activity + tax lots, fetched only when those sections are opened. */
 data class PublicDetails(val fetchedAt: Long, val history: List<PublicTxn>, val lots: List<PublicLots>, val note: String)
 
+/** What one account answered: null = that part failed. [olderMissing]: page 2 of the history did. */
+class PublicDetailsPart(
+    val accountId: String, val history: List<PublicTxn>?, val lots: PublicLots?, val olderMissing: Boolean = false
+)
+
+/**
+ * A PARTIAL ANSWER NEVER REPLACES A FULL ONE (2026-12-30, F6). One account of two failing used to
+ * leave a saved copy with only the other in it, so the total dropped without a word; tax lots that
+ * failed replaced the saved ones with nothing.
+ */
+object PublicMerge {
+    /**
+     * [fresh] plus the previous copy of every account in [listedIds] that is not in it, in the
+     * order Public lists them. An account Public no longer lists is dropped.
+     */
+    fun snapshot(prev: PublicSnapshot?, fresh: PublicSnapshot, listedIds: List<String>): PublicSnapshot {
+        val got = fresh.accounts.associateBy { it.id }
+        val old = prev?.accounts.orEmpty().associateBy { it.id }
+        return fresh.copy(accounts = listedIds.distinct().mapNotNull { id ->
+            got[id] ?: old[id]?.let { a -> a.copy(asOf = a.asOf.takeIf { it > 0L } ?: prev!!.fetchedAt) }
+        })
+    }
+
+    /** Each account's failed parts taken from [prev]. */
+    fun details(prev: PublicDetails?, parts: List<PublicDetailsPart>, now: Long, note: String, maxHistory: Int): PublicDetails {
+        val history = parts.flatMap { p ->
+            val old = prev?.history.orEmpty().filter { it.accountId == p.accountId }
+            when {
+                p.history == null -> old
+                p.olderMissing && p.history.isNotEmpty() -> {
+                    val from = p.history.minOf { it.timestamp }
+                    p.history + old.filter { it.timestamp < from }
+                }
+                else -> p.history
+            }
+        }
+        val lots = parts.mapNotNull { p -> p.lots ?: prev?.lots?.firstOrNull { it.accountId == p.accountId } }
+        return PublicDetails(now, history.sortedByDescending { it.timestamp }.take(maxHistory), lots, note)
+    }
+}
+
 /**
  * Parsing and (de)serialisation of Public's JSON. Public sends every amount as a STRING and
  * documents almost nothing as nullable, so every read tolerates a missing, null, numeric or
@@ -75,6 +118,13 @@ object PublicParse {
             else -> 0.0
         }
         return if (d.isFinite()) d else 0.0
+    }
+
+    /** Is there a readable number under [k]? "Missing" and "0" are different answers (F6). */
+    private fun hasNum(o: JSONObject, k: String): Boolean = !o.isNull(k) && when (val v = o.opt(k)) {
+        is Number -> v.toDouble().isFinite()
+        is String -> v.trim().toDoubleOrNull()?.isFinite() == true
+        else -> false
     }
 
     private fun str(o: JSONObject?, k: String): String =
@@ -131,10 +181,20 @@ object PublicParse {
                 )
             }
         }
-        val cash = num(o, "cash")
+        // Public documents both `cash` and an `equity` breakdown by type; either may be missing.
+        val equity = o.optJSONArray("equity")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        val cash = if (hasNum(o, "cash")) num(o, "cash")
+        else equity.filter { str(it, "type").uppercase() == "CASH" }.sumOf { num(it, "value") }
         val bp = o.optJSONObject("buyingPower")
         val buying = if (bp != null) num(bp, "buyingPower").takeIf { it != 0.0 } ?: num(bp, "cashOnlyBuyingPower") else 0.0
-        val total = num(o, "totalAccountValue").takeIf { it != 0.0 } ?: (positions.sumOf { it.value } + cash)
+        val parts = positions.sumOf { it.value } + cash
+        val stated = num(o, "totalAccountValue")
+        val total = when {
+            // A stated 0 is believed - unless the account plainly holds something.
+            hasNum(o, "totalAccountValue") && (stated != 0.0 || parts == 0.0) -> stated
+            equity.any { hasNum(it, "value") } -> equity.sumOf { num(it, "value") }
+            else -> parts
+        }
         return PublicAccount(
             id = id, name = name, type = str(o, "accountType").ifBlank { listedType },
             totalValue = total, cash = cash, buyingPower = buying, positions = positions, orders = orders
@@ -148,6 +208,7 @@ object PublicParse {
                 arr.put(JSONObject().apply {
                     put("id", a.id); put("name", a.name); put("type", a.type)
                     put("total", a.totalValue); put("cash", a.cash); put("bp", a.buyingPower)
+                    if (a.asOf > 0L) put("at", a.asOf)
                     put("pos", JSONArray().also { pa ->
                         a.positions.forEach { p ->
                             pa.put(JSONObject().apply {
@@ -193,7 +254,8 @@ object PublicParse {
                         val r = oa.getJSONObject(j)
                         PublicOrder(r.optString("s"), r.optString("sd"), r.optString("t"), r.optString("st"), r.optString("q"), r.optString("nv"))
                     }
-                } ?: emptyList()
+                } ?: emptyList(),
+                asOf = a.optLong("at", 0L)
             )
         })
     } catch (e: Exception) { null }

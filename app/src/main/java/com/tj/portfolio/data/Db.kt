@@ -2745,6 +2745,15 @@ object Keys {
     const val PUBLIC_SECRET = "public_api_secret"
     const val PUBLIC_SNAPSHOT = "pub:snapshot"
     const val PUBLIC_DETAILS = "pub:details"
+    /**
+     * The Public view's remembered choices (`domain/PublicPrefs`). NOT under "pub:" - that prefix
+     * is left out of backups because it holds someone else's figures; these are Tj's own choices.
+     */
+    const val BROKER_VIEW = "broker_view"
+    const val PUBLIC_SORT = "public_sort"
+    const val PUBLIC_SORT_UP = "public_sort_up"
+    const val PUBLIC_GROUP = "public_group"
+    const val PUBLIC_CHART = "public_chart"
     const val CASH_OVERRIDE = "cash_override"
     const val USE_CASH_OVERRIDE = "use_cash_override"
     const val REFRESH_SECS = "refresh_secs"

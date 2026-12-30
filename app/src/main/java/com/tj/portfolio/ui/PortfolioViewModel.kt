@@ -141,6 +141,15 @@ data class PublicState(
     val error: String? = null
 )
 
+/** What to say about the accounts that could not be read this time (F6), or null when all were. */
+internal fun publicFailureNote(snap: PublicSnapshot, failed: List<String>, now: Long): String? {
+    if (failed.isEmpty()) return null
+    val kept = snap.accounts.filter { it.id in failed && it.asOf > 0L }
+    val what = "${failed.size} account${if (failed.size == 1) "" else "s"} could not be read."
+    return if (kept.isEmpty()) what
+    else "$what Showing ${if (failed.size == 1) "its" else "the"} last figures from ${Fmt.relative(kept.minOf { it.asOf }, now)}."
+}
+
 private const val PUBLIC_STALE_MS = 5 * 60_000L
 private const val PUBLIC_DETAILS_STALE_MS = 30 * 60_000L
 
@@ -2047,6 +2056,10 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
 
     /** Public brokerage mirror. Declared above init (checkinit.py); nothing here runs at start-up. */
+    /** The Public view's sort, chart and broker choice. Read with the snapshot, saved on change. */
+    private val _publicPrefs = MutableStateFlow(com.tj.portfolio.domain.PublicPrefs())
+    val publicPrefs: StateFlow<com.tj.portfolio.domain.PublicPrefs> = _publicPrefs.asStateFlow()
+    @Volatile private var publicPrefsRead = false
     private val _public = MutableStateFlow(PublicState())
     val publicState: StateFlow<PublicState> = _public.asStateFlow()
     private val _publicDetails = MutableStateFlow(PublicDetailsState())
@@ -2054,7 +2067,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
     private var publicJob: kotlinx.coroutines.Job? = null
     private var publicDetailsJob: kotlinx.coroutines.Job? = null
     /** Bumped whenever the Public secret changes, so an older request can't write the old account's data back. */
-    private var publicEpoch = 0
+    @Volatile private var publicEpoch = 0
 
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
@@ -3420,16 +3433,22 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Reads whether a secret is saved and the last snapshot, off the main thread. Refreshes
-     * from Public only when connected and the snapshot is older than 5 minutes. Idempotent.
+     * from Public only when connected, online, and the snapshot is older than 5 minutes. Idempotent.
      */
     fun loadPublic() {
+        // Taken before the read (F6): a secret changed while the old snapshot was being read must
+        // not have the old account's figures put back on the screen.
+        val epoch = publicEpoch
         viewModelScope.launch {
             val (connected, snap) = withContext(Dispatchers.IO) {
+                if (!publicPrefsRead) { _publicPrefs.value = readPublicPrefs(); publicPrefsRead = true }
                 val c = publicSecret().isNotBlank()
                 c to (if (c) db.get(Keys.PUBLIC_SNAPSHOT).takeIf { it.isNotBlank() }?.let { PublicParse.fromJson(it) } else null)
             }
+            if (epoch != publicEpoch) return@launch
             _public.value = _public.value.copy(loaded = true, connected = connected, snapshot = snap ?: _public.value.snapshot.takeIf { connected })
-            if (connected && (snap == null || System.currentTimeMillis() - snap.fetchedAt > PUBLIC_STALE_MS)) refreshPublic()
+            // An automatic load does not try without a connection; a pull always does.
+            if (connected && online() && (snap == null || System.currentTimeMillis() - snap.fetchedAt > PUBLIC_STALE_MS)) refreshPublic()
         }
     }
 
@@ -3444,12 +3463,43 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             _public.value = _public.value.copy(connected = true, refreshing = true)
             val r = PublicApi.snapshot(secret)
             if (epoch != publicEpoch) return@launch
-            val snap = r.snapshot
-            if (snap != null) {
-                withContext(Dispatchers.IO) { db.set(Keys.PUBLIC_SNAPSHOT, PublicParse.toJson(snap)) }
-                _public.value = _public.value.copy(snapshot = snap, refreshing = false, error = r.message.ifBlank { null })
+            val fresh = r.snapshot
+            if (fresh != null) {
+                val snap = com.tj.portfolio.data.PublicMerge.snapshot(_public.value.snapshot, fresh, r.listedIds)
+                withContext(Dispatchers.IO) {
+                    if (epoch == publicEpoch) runCatching { db.set(Keys.PUBLIC_SNAPSHOT, PublicParse.toJson(snap)) }
+                }
+                if (epoch != publicEpoch) return@launch
+                _public.value = _public.value.copy(
+                    snapshot = snap, refreshing = false,
+                    error = publicFailureNote(snap, r.failedIds, System.currentTimeMillis())
+                )
             } else {
                 _public.value = _public.value.copy(refreshing = false, error = r.message)
+            }
+        }
+    }
+
+    private fun readPublicPrefs() = com.tj.portfolio.domain.PublicPrefs(
+        broker = db.get(Keys.BROKER_VIEW).toIntOrNull()?.takeIf { it in BROKER_ALLY..BROKER_BOTH } ?: BROKER_ALLY,
+        sort = com.tj.portfolio.domain.PublicSort.byId(db.get(Keys.PUBLIC_SORT)),
+        reversed = db.getB(Keys.PUBLIC_SORT_UP, false),
+        byAccount = db.get(Keys.PUBLIC_GROUP) == "account",
+        chart = com.tj.portfolio.domain.PublicChart.byId(db.get(Keys.PUBLIC_CHART))
+    )
+
+    /** Shown at once; saved in the background, only the choices that changed. */
+    fun setPublicPrefs(p: com.tj.portfolio.domain.PublicPrefs) {
+        val old = _publicPrefs.value
+        if (p == old) return
+        _publicPrefs.value = p
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                if (p.broker != old.broker) db.set(Keys.BROKER_VIEW, p.broker.toString())
+                if (p.sort != old.sort) db.set(Keys.PUBLIC_SORT, p.sort.id)
+                if (p.reversed != old.reversed) db.setB(Keys.PUBLIC_SORT_UP, p.reversed)
+                if (p.byAccount != old.byAccount) db.set(Keys.PUBLIC_GROUP, if (p.byAccount) "account" else "all")
+                if (p.chart != old.chart) db.set(Keys.PUBLIC_CHART, p.chart.id)
             }
         }
     }
@@ -3464,14 +3514,33 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             }
             _publicDetails.value = _publicDetails.value.copy(details = cached)
             val fresh = cached != null && System.currentTimeMillis() - cached.fetchedAt < PUBLIC_DETAILS_STALE_MS
+            if (!force && (fresh || !online())) return@launch
+            // A PULL WITH NO SNAPSHOT YET loads that first (F6): the accounts are what the history
+            // is asked for, and "Pull down to load" used to do nothing at all.
+            if (force && _public.value.snapshot == null) {
+                _publicDetails.value = _publicDetails.value.copy(loading = true, error = null)
+                refreshPublic()
+                publicJob?.join()
+                if (epoch != publicEpoch) return@launch
+            }
             val accounts = _public.value.snapshot?.accounts
-            if ((fresh && !force) || accounts.isNullOrEmpty()) return@launch
+            if (accounts.isNullOrEmpty()) {
+                if (force) _publicDetails.value = _publicDetails.value.copy(
+                    loading = false, error = _public.value.error ?: "Not connected"
+                )
+                return@launch
+            }
             _publicDetails.value = _publicDetails.value.copy(loading = true, error = null)
             val secret = withContext(Dispatchers.IO) { publicSecret() }
             val r = if (secret.isBlank()) null else PublicApi.details(secret, accounts)
             if (epoch != publicEpoch) return@launch
-            val d = r?.details
-            if (d != null) withContext(Dispatchers.IO) { db.set(Keys.PUBLIC_DETAILS, PublicParse.detailsToJson(d)) }
+            val d = r?.parts?.let {
+                com.tj.portfolio.data.PublicMerge.details(cached, it, System.currentTimeMillis(), r.message, PublicApi.MAX_HISTORY)
+            }
+            if (d != null) withContext(Dispatchers.IO) {
+                if (epoch == publicEpoch) runCatching { db.set(Keys.PUBLIC_DETAILS, PublicParse.detailsToJson(d)) }
+            }
+            if (epoch != publicEpoch) return@launch
             _publicDetails.value = PublicDetailsState(
                 loading = false, details = d ?: cached,
                 error = r?.message?.ifBlank { null } ?: if (r == null) "Public is not connected." else null

@@ -1,7 +1,7 @@
 package com.tj.portfolio.net
 
 import com.tj.portfolio.data.PublicAccount
-import com.tj.portfolio.data.PublicDetails
+import com.tj.portfolio.data.PublicDetailsPart
 import com.tj.portfolio.data.PublicLots
 import com.tj.portfolio.data.PublicTxn
 import com.tj.portfolio.data.PublicParse
@@ -85,7 +85,11 @@ object PublicApi {
         }
     }
 
-    class SnapshotResult(val snapshot: PublicSnapshot?, val status: Status, val message: String)
+    /** [listedIds]: every account Public lists; [failedIds]: the ones that could not be read. */
+    class SnapshotResult(
+        val snapshot: PublicSnapshot?, val status: Status, val message: String,
+        val listedIds: List<String> = emptyList(), val failedIds: List<String> = emptyList()
+    )
 
     /** Mint a token, list accounts, fetch each account's portfolio. Never throws. */
     suspend fun snapshot(secret: String, now: Long = System.currentTimeMillis()): SnapshotResult =
@@ -100,20 +104,20 @@ object PublicApi {
                 }
                 val accounts = PublicParse.accountList(list.body)
                 val out = ArrayList<PublicAccount>()
-                var failed = 0
+                val failed = ArrayList<String>()
                 for ((id, name, type) in accounts) {
                     val r = call("GET", "/userapigateway/trading/${java.net.URLEncoder.encode(id, "UTF-8")}/portfolio/v2", token, null)
                     if (r.code in 200..299) {
                         val acct = runCatching { PublicParse.account(r.body, id, name, type) }.getOrNull()
-                        if (acct != null) out += acct else failed++
-                    } else failed++
+                        if (acct != null) out += acct else failed += id
+                    } else failed += id
                 }
                 when {
                     accounts.isEmpty() -> SnapshotResult(null, Status.UNEXPECTED, "Public returned no accounts.")
                     out.isEmpty() -> SnapshotResult(null, Status.UNEXPECTED, "Could not read any account's portfolio.")
                     else -> SnapshotResult(
-                        PublicSnapshot(now, out), Status.OK,
-                        if (failed > 0) "$failed account(s) could not be read." else ""
+                        PublicSnapshot(now, out), Status.OK, "",
+                        accounts.map { it.first }, failed
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -124,9 +128,10 @@ object PublicApi {
             }
         }
 
-    class DetailsResult(val details: PublicDetails?, val message: String)
+    /** [parts]: what each account answered, or null when nothing came back at all. */
+    class DetailsResult(val parts: List<PublicDetailsPart>?, val message: String)
 
-    private const val MAX_HISTORY = 150
+    const val MAX_HISTORY = 150
     private const val MAX_LOTS = 400
 
     /**
@@ -143,39 +148,41 @@ object PublicApi {
                     .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
                 val start = java.net.URLEncoder.encode(fmt.format(java.util.Date(now - 90L * 86_400_000L)), "UTF-8")
                 val end = java.net.URLEncoder.encode(fmt.format(java.util.Date(now)), "UTF-8")
-                val hist = ArrayList<PublicTxn>()
-                val lots = ArrayList<PublicLots>()
+                val parts = ArrayList<PublicDetailsPart>()
                 val problems = LinkedHashSet<String>()
                 var okCalls = 0
                 for (a in accounts) {
                     val id = java.net.URLEncoder.encode(a.id, "UTF-8")
+                    var hist: List<PublicTxn>? = null
+                    var olderMissing = false
+                    var lots: PublicLots? = null
                     val h = call("GET", "/userapigateway/trading/$id/history?start=$start&end=$end&pageSize=100", token, null)
                     if (h.code in 200..299) {
                         val page1 = runCatching { PublicParse.history(h.body, a.id) }.getOrNull()
                         if (page1 == null) problems.add("history could not be read") else {
                             okCalls++
-                            hist += page1.first
+                            hist = page1.first
                             // Page 1 holds at most 100 rows; one more page (never a loop) when Public says there is more.
                             val next = page1.second
                             if (next.isNotBlank() && page1.first.size < MAX_HISTORY) {
                                 val tok = java.net.URLEncoder.encode(next, "UTF-8")
                                 val h2 = call("GET", "/userapigateway/trading/$id/history?start=$start&end=$end&pageSize=100&nextToken=$tok", token, null)
                                 val page2 = if (h2.code in 200..299) runCatching { PublicParse.history(h2.body, a.id).first }.getOrNull() else null
-                                if (page2 != null) hist += page2 else problems.add("older activity could not be loaded")
+                                if (page2 != null) hist = page1.first + page2
+                                else { olderMissing = true; problems.add("older activity could not be loaded") }
                             }
                         }
                     } else problems.add("history unavailable (HTTP ${h.code})")
                     val l = call("GET", "/userapigateway/trading/$id/taxlots/unrealized", token, null)
                     if (l.code in 200..299) {
-                        runCatching { PublicParse.lots(l.body, a.id) }.getOrNull()?.let { lots += it; okCalls++ }
+                        runCatching { PublicParse.lots(l.body, a.id) }.getOrNull()?.let { lots = it.copy(lots = it.lots.take(MAX_LOTS)); okCalls++ }
                             ?: problems.add("tax lots could not be read")
                     } else problems.add("tax lots unavailable (HTTP ${l.code})")
+                    parts += PublicDetailsPart(a.id, hist, lots, olderMissing)
                 }
                 // Every call failed: say so, so the caller keeps its cached copy instead of replacing it with an empty one.
                 if (okCalls == 0) return@withContext DetailsResult(null, problems.joinToString("; ").ifBlank { "Public returned nothing." })
-                val sorted = hist.sortedByDescending { it.timestamp }.take(MAX_HISTORY)
-                val capped = lots.map { it.copy(lots = it.lots.take(MAX_LOTS)) }
-                DetailsResult(PublicDetails(now, sorted, capped, problems.joinToString("; ")), problems.joinToString("; "))
+                DetailsResult(parts, problems.joinToString("; "))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
