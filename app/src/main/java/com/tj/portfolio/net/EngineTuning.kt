@@ -361,6 +361,9 @@ object EngineTuning {
         }?.let { if (it.isFinite()) it else Double.NaN }
     }
 
+    /** Far more than there are settings: past this it is not an answer to the prompt. */
+    private const val MAX_CHANGES = 100
+
     fun parse(text: String): Proposal {
         if (ClaudeBridge.isPromptFile(text)) return Proposal(
             error = "That is the tuning prompt this app wrote, not Claude's answer. Share it to a " +
@@ -372,6 +375,9 @@ object EngineTuning {
             ?: return Proposal(error = "That file has JSON in it, but no \"$PAYLOAD_KEY\" block - it may answer a different prompt.")
         val based = t.optJSONObject("basedOn")
         val arr = t.optJSONArray("changes") ?: JSONArray()
+        if (arr.length() > MAX_CHANGES) return Proposal(
+            error = "That answer proposes ${arr.length()} changes. The app takes at most $MAX_CHANGES at once, so nothing was read."
+        )
         val changes = ArrayList<ProposedChange>()
         for (i in 0 until arr.length()) {
             val c = arr.optJSONObject(i) ?: continue

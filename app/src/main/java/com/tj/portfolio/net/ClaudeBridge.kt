@@ -566,8 +566,13 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
 
     class Block(val json: JSONObject, val template: Boolean)
 
-    /** Every balanced `{...}` in a text that reads as JSON, in order. */
-    class Scan(val blocks: List<Block>, val promptFile: Boolean)
+    /** What a text holds, each part worked out when it is first asked for. */
+    class Scan internal constructor(text: String) {
+        val promptFile: Boolean by lazy { readsAsPromptFile(text) }
+
+        /** Every balanced `{...}` that reads as JSON, in order. */
+        val blocks: List<Block> by lazy { scanBlocks(text) }
+    }
 
     /**
      * THE LAST TEXT'S SCAN, KEPT WHILE IT IS BEING WORKED ON (2026-12-30, F10). Recognising an
@@ -577,7 +582,7 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
      */
     fun scan(text: String): Scan {
         lastScan?.get()?.let { if (it.first === text) return it.second }
-        val s = Scan(scanBlocks(text), readsAsPromptFile(text))
+        val s = Scan(text)
         lastScan = java.lang.ref.SoftReference(text to s)
         return s
     }
@@ -621,19 +626,6 @@ Share the file to the Portfolio app, or import it (or your saved reply) in the a
                 i = j + 1
             } else { i++; failedStarts++ }
         }
-        // Rank by how many payload keys a block has, then by how many transactions it
-        // actually carries, and break any remaining tie in favour of the LAST block.
-        //
-        // This used to be `maxByOrNull { keyCount * 1000 + o.length() }`, which returns the
-        // FIRST maximum on a tie - the exact opposite of the comment above it. The prompt
-        // file shows Claude a worked example with the same three keys and the same key
-        // count as a real answer, so if Claude echoed the template before answering, the
-        // example won the tie and the app offered to import ITS rows: a 3-share NVDA buy
-        // and a $500 deposit that never happened.
-        fun score(o: JSONObject): Int =
-            wanted.count { o.has(it) } * 1_000_000 +
-                (o.optJSONArray("transactions")?.length() ?: 0) * 1_000 +
-                o.length()
-        return candidates.reversed().maxByOrNull { score(it) }
+        return out
     }
 }

@@ -618,6 +618,8 @@ private const val SCREENSHOT_PROMPT_FILE = "claude-screenshot-prompt.md"
  */
 data class PromptOut(val message: String, val share: Uri?)
 
+private const val PICKED_ANSWER_MAX_BYTES = 6_000_000
+
 /** Which screen a shared-in Claude answer belongs on - see [PortfolioViewModel.importShared]. */
 enum class ShareDest { ADVICE, ACTIVITY, RESEARCH, DAY_TRADING }
 
@@ -7789,36 +7791,12 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Parse a Claude-app reply file and route it to advice and/or the import review. */
     fun importClaudeFile(text: String): String {
-        // A backup picked by mistake is not an answer (A-1) - same check the share path makes.
-        if (com.tj.portfolio.net.SharedAnswer.isBackup(text)) return com.tj.portfolio.net.SharedAnswer.BACKUP_MESSAGE
-        // Round 54: one file chooser, three kinds of answer. A research reply is recognised
-        // by its own payload key and handled first, so importing it from the Advice tab by
-        // mistake fills the Research tab instead of reporting "nothing usable".
-        // AN ENGINE-TUNING ANSWER picked from the Advice or Activity tab opens the Day Trading tab,
-        // where its review sheet lives (audit PL-14) - a toast saying "ready for you to approve"
-        // over a screen with nothing to approve was a dead end.
-        if (com.tj.portfolio.net.EngineTuning.looksLikeTuning(text)) {
-            val msg = importEngineTuning(text)
-            if (msg == ENGINE_REVIEW_CHECKING) {
-                jumpToResearch(ShareDest.DAY_TRADING)
-                _shareNav.value = ShareDest.DAY_TRADING
-            }
-            return msg
-        }
-        // CLAUDE'S ETF REVIEW picked from the Advice or Activity tab opens the ETF tab, where it
-        // is drawn (light test 2026-12-05) - same reason as the tuning answer above: a toast
-        // over a screen that shows none of it reads as if nothing happened.
-        if (com.tj.portfolio.net.EtfReviewBridge.looksLikeEtfReview(text)) {
-            val msg = importResearchFile(text)
-            if (_researchError.value == null) _shareNav.value = ShareDest.RESEARCH
-            return msg
-        }
-        if (com.tj.portfolio.net.ResearchBridge.looksLikeResearch(text) ||
-            com.tj.portfolio.net.DayTradingBridge.looksLikeDayTrading(text)
-        ) {
-            return importResearchFile(text)
-        }
-        return importAdviceOrTransactions(text).message
+        // THE SAME ROUTE AS A SHARED FILE (2026-12-30, F10): one place recognises an answer, and the
+        // screen it filled is opened. A Research answer picked on the Advice tab used to be applied
+        // under a toast, on a screen that shows none of it (as PL-14 had fixed for the others).
+        val r = importShared(text)
+        r.dest?.let { _shareNav.value = it }
+        return r.message
     }
 
     /**
@@ -7893,7 +7871,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                     // reason the "Import answer" button is disabled while one runs. Only for
                     // answers that touch research (diff review R-11): advice and transactions
                     // never waited on it. Bounded for the same reason as the cache wait.
-                    val kind = com.tj.portfolio.net.SharedAnswer.classify(item.text)
+                    val kind = withContext(Dispatchers.Default) { recognise(item.text) }
                     if (kind == com.tj.portfolio.net.SharedAnswer.Kind.RESEARCH ||
                         kind == com.tj.portfolio.net.SharedAnswer.Kind.DAY_TRADING ||
                         kind == com.tj.portfolio.net.SharedAnswer.Kind.ETF_REVIEW
@@ -7902,6 +7880,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                         .getOrElse { ShareImport("Couldn't import that share: ${it.message}", null) }
                     _toast.value = r.message
                     r.dest?.let { _shareNav.value = it }
+                    com.tj.portfolio.net.ClaudeBridge.forgetScan()
                     val removed = withContext(Dispatchers.IO) {
                         com.tj.portfolio.util.ShareInbox.done(item)
                     }
@@ -10804,6 +10783,42 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             onDone(text)
+        }
+    }
+
+    /**
+     * Classifies an answer and leaves its scan ready in [com.tj.portfolio.net.ClaudeBridge.scan], so
+     * the importer that runs on the main thread afterwards only publishes. Call off the main thread.
+     */
+    private fun recognise(text: String): com.tj.portfolio.net.SharedAnswer.Kind {
+        val kind = com.tj.portfolio.net.SharedAnswer.classify(text)
+        if (com.tj.portfolio.net.SharedAnswer.rejection(kind) == null) com.tj.portfolio.net.ClaudeBridge.scan(text).blocks
+        return kind
+    }
+
+    /**
+     * AN ANSWER FILE FROM A PICKER (2026-12-30, F10): read, scanned and recognised in the
+     * background, then handed to [import] on the main thread. Waits for the saved lists first, as a
+     * share does - an answer merged into lists that were still loading lost what was in them.
+     */
+    fun importPicked(uri: Uri, import: (String) -> String) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val text = withContext(Dispatchers.IO) {
+                com.tj.portfolio.util.Storage.readText(app, uri, PICKED_ANSWER_MAX_BYTES)
+            }
+            val max = com.tj.portfolio.net.SharedAnswer.MAX_CHARS
+            if (text == null || text.length > max) {
+                val large = text != null || withContext(Dispatchers.IO) {
+                    com.tj.portfolio.util.Storage.size(app, uri) > PICKED_ANSWER_MAX_BYTES
+                }
+                _toast.value = if (large) "That file is too large to be a Claude answer." else "Couldn't read that file"
+                return@launch
+            }
+            withContext(Dispatchers.Default) { runCatching { recognise(text) } }
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { researchCacheReady.await() }
+            _toast.value = runCatching { import(text) }.getOrElse { "Couldn't read that file: ${it.message}" }
+            com.tj.portfolio.net.ClaudeBridge.forgetScan()
         }
     }
 

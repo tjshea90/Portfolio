@@ -266,9 +266,12 @@ $SHAPE
 
     /** True when this text carries a research payload at all - used to route an import. */
     fun looksLikeResearch(text: String): Boolean =
-        ClaudeBridge.findObject(text, WANTED)?.has("research") == true
+        ClaudeBridge.findObject(text, WANTED)?.let { o -> o.has("research") || LISTS.any { o.optJSONArray(it) != null } } == true
 
-    private val WANTED = listOf("research", "portfolioAppResponse")
+    private val LISTS = listOf("trending", "best", "etfs")
+
+    /** The three lists too: [parse] has always taken an answer without the wrapper, once it got one (F10). */
+    private val WANTED = listOf("research", "portfolioAppResponse") + LISTS
 
     /**
      * Accepts a raw Claude reply, a fenced block, or a bare JSON file - the same three shapes

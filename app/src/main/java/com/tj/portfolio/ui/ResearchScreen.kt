@@ -193,9 +193,7 @@ fun ResearchScreen(
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) vm.readPickedFile(uri) { text ->
-            vm.toast(if (text == null) "Couldn't read that file" else vm.importResearchFile(text))
-        }
+        if (uri != null) vm.importPicked(uri, vm::importResearchFile)
     }
 
     // THE ETF TAB'S OWN PICKER (2026-12-05): its errors talk about ETF reviews - a research or
@@ -203,9 +201,7 @@ fun ResearchScreen(
     val etfPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) vm.readPickedFile(uri) { text ->
-            vm.toast(if (text == null) "Couldn't read that file" else vm.importEtfReview(text))
-        }
+        if (uri != null) vm.importPicked(uri, vm::importEtfReview)
     }
     // At the SCREEN level, like the engine confirmations below (UI-24).
     var confirmRemoveReview by rememberSaveable { mutableStateOf(false) }
@@ -293,9 +289,7 @@ fun ResearchScreen(
     )
     // The tuning card's own file picker (UI-19): its errors speak about tuning answers, not research.
     val enginePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.readPickedFile(uri) { text ->
-            vm.toast(if (text == null) "Couldn't read that file" else vm.importEngineFile(text))
-        }
+        if (uri != null) vm.importPicked(uri, vm::importEngineFile)
     }
 
     // ---- "UP TODAY" IS ONLY TRUE WHEN THE MARKET ACTUALLY HAD A TODAY (Round 68 bug fix).

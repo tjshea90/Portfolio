@@ -112,12 +112,7 @@ fun ActivityScreen(vm: PortfolioViewModel, state: UiState) {
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            // read off the main thread - see readPickedFile
-            vm.readPickedFile(uri) { text ->
-                vm.toast(if (text == null) "Couldn't read that file" else vm.importClaudeFile(text))
-            }
-        }
+        if (uri != null) vm.importPicked(uri, vm::importClaudeFile)
     }
 
     Column(Modifier.fillMaxSize()) {

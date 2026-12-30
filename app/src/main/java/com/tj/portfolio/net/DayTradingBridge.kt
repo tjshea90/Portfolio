@@ -408,6 +408,12 @@ $SHAPE
             }.getOrNull()
             ?: return true
         val today = MarketClock.dayKey(now)
+        // A DATE THAT EXISTS, AND NOT LATER THAN TOMORROW (F10): a plan "for" next month is not
+        // about this session, and it used to pass because it was not in the past.
+        runCatching {
+            java.time.LocalDate.of(key.substring(0, 4).toInt(), key.substring(4, 6).toInt(), key.substring(6, 8).toInt())
+        }.getOrNull() ?: return false
+        if (key > MarketClock.dayKey(now + 86_400_000L)) return false
         if (key >= today) return true
         val et = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of("America/New_York"))
         val beforeOpen = et.hour * 60 + et.minute < 9 * 60 + 30

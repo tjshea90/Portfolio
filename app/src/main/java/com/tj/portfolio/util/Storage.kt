@@ -288,6 +288,11 @@ object Storage {
         null
     }
 
+    /** The document's size in bytes, or -1 when its provider does not say. */
+    fun size(ctx: Context, uri: Uri): Long = runCatching {
+        ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+    }.getOrNull() ?: -1L
+
     // ---------------------------------------------------- private app folder
 
     /**
