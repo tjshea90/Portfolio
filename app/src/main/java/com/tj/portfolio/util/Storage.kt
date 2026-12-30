@@ -269,7 +269,7 @@ object Storage {
         ctx.contentResolver.openInputStream(uri)?.use { input ->
             // Sized from what the stream says it holds, so a large backup is not copied through
             // every doubling of the buffer (audit R2P-4).
-            val buf = java.io.ByteArrayOutputStream(input.available().coerceIn(64 * 1024, maxBytes))
+            val buf = java.io.ByteArrayOutputStream(input.available().coerceIn(minOf(64 * 1024, maxBytes), maxBytes))
             val chunk = ByteArray(64 * 1024)
             var total = 0L
             while (true) {
