@@ -144,6 +144,17 @@ internal object PositionFields {
         if (avgCost > 0) Fmt.exact(avgCost) else ""
 
     /**
+     * Why Save must wait, or null. A TYPO IS NOT "BLANK" (F7): "12o" used to save as no value,
+     * which cleared the override that was there.
+     */
+    fun problem(sharesText: String, seededShares: String, costText: String, seededCost: String): String? {
+        fun bad(text: String, seed: String) =
+            text.isNotBlank() && text.trim() != seed.trim() && (com.tj.portfolio.util.Fmt.number(text) ?: 0.0) <= 0.0
+        return if (bad(sharesText, seededShares) || bad(costText, seededCost))
+            "Enter a number above 0, or leave it blank" else null
+    }
+
+    /**
      * What Save should write as `(avgCost, shares)`, or null when nothing changed and nothing
      * should be written at all.
      *
@@ -163,9 +174,9 @@ internal object PositionFields {
         existing: com.tj.portfolio.data.Override?
     ): Pair<Double?, Double?>? {
         val shares = if (sharesText.trim() == seededShares.trim()) existing?.shares
-        else sharesText.toNum().takeIf { it > 0 }
+        else com.tj.portfolio.util.Fmt.number(sharesText)?.takeIf { it > 0 }
         val cost = if (costText.trim() == seededCost.trim()) existing?.avgCost
-        else costText.toNum().takeIf { it > 0 }
+        else com.tj.portfolio.util.Fmt.number(costText)?.takeIf { it > 0 }
         if (shares == existing?.shares && cost == existing?.avgCost) return null
         return cost to shares
     }
@@ -202,6 +213,7 @@ private fun EditPositionDialog(
     var shares by rememberSaveable(symbol) { mutableStateOf(seededShares) }
     var cost by rememberSaveable(symbol) { mutableStateOf(seededCost) }
     val hasOverride = remember(symbol) { vm.overrideFor(symbol) != null }
+    val problem = PositionFields.problem(shares, seededShares, cost, seededCost)
 
     AlertDialog(
         onDismissRequest = onDone,
@@ -238,6 +250,10 @@ private fun EditPositionDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                 )
+                if (problem != null) Text(
+                    problem, style = MaterialTheme.typography.bodySmall, color = redText,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
                 if (hasOverride) {
                     Text(
                         "An override is currently active for $symbol.",
@@ -249,7 +265,7 @@ private fun EditPositionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = problem == null, onClick = {
                 val change = PositionFields.toSave(shares, seededShares, cost, seededCost, vm.overrideFor(symbol))
                 if (change == null) vm.toast("No changes")
                 else {

@@ -214,6 +214,9 @@ private val LightColors = lightColorScheme(
     surfaceVariant = Color(0xFFF3F5F8),
     onSurfaceVariant = Color(0xFF66707D),   // 4.5:1 on the light cards
     outline = Color(0xFFE3E7EC),
+    // A chosen chip, in the app's blue rather than Material's default lilac.
+    secondaryContainer = Color(0xFFDCE6FB),
+    onSecondaryContainer = Color(0xFF10131A),
     error = Red
 )
 
@@ -227,6 +230,8 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = Color(0xFF1C2027),
     onSurfaceVariant = Color(0xFF9AA3AF),
     outline = Color(0xFF272C34),
+    secondaryContainer = Color(0xFF26385F),
+    onSecondaryContainer = Color(0xFFF2F4F7),
     error = Red
 )
 

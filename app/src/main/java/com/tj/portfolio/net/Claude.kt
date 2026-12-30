@@ -130,8 +130,9 @@ row you return must come from something visible in a screenshot.
 RULES
 - "type" is exactly one of: BUY, SELL, DEPOSIT, WITHDRAWAL, DIVIDEND, INTEREST, FEE.
 - "amount" is always a POSITIVE number: the total dollar value of the transaction. The app applies the sign.
-- For BUY/SELL: "quantity" = number of shares, "price" = price per share, "amount" = total principal.
-  If only two of the three are visible, compute the third. If price is missing, price = amount / quantity.
+- For BUY/SELL: "quantity" = number of shares, "price" = price per share, "amount" = the net cash that moved, fee included.
+  If only two of the three are visible, compute the third. If the price is missing:
+  buy price = (amount - fees) / quantity, sell price = (amount + fees) / quantity.
 - For DEPOSIT/WITHDRAWAL/DIVIDEND/INTEREST/FEE: set symbol to null (except dividends, where the
   paying symbol should be kept), quantity 0, price 0, and put the dollar figure in "amount".
 - "date" must be "YYYY-MM-DD". If a screenshot shows only a settlement date, use it. If no date is
@@ -286,13 +287,13 @@ say so in notes. Numbers must not contain commas or currency symbols."""
      * with a share count but no price or amount went in as a ZERO-COST position. The sign is
      * dropped too: every figure here is a magnitude (the app applies the sign from the type),
      * and a SELL sent as `"quantity": -10` used to fail the "has a share count" check and be
-     * thrown away as unusable.
+     * thrown away as unusable. Text that is not a number is 0, never the digits in it (F7).
      */
     internal fun importNumber(o: JSONObject, key: String): Double {
         val v = o.opt(key)
         val d = when (v) {
             is Number -> v.toDouble()
-            is String -> v.filter { it.isDigit() || it == '.' }.toDoubleOrNull()
+            is String -> com.tj.portfolio.util.Fmt.number(v)
             else -> null
         } ?: return 0.0
         return if (d.isNaN() || d.isInfinite()) 0.0 else kotlin.math.abs(d)

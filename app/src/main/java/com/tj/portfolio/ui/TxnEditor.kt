@@ -184,8 +184,12 @@ fun TxnEditorDialog(
     val parsedDate = remember(date) { Fmt.parseDate(date) }
 
     // What Ally would actually charge for this trade, recomputed as the fields change.
-    val expected = remember(type, qty, price, parsedDate) {
-        Fees.forEquityTrade(type, qty.toNum(), price.toNum(), parsedDate)
+    // A trade entered by its total alone is priced from that total (F7): at a price of 0 it was
+    // taken for a stock under $2, and charged that commission.
+    val expected = remember(type, qty, price, amount, parsedDate) {
+        val q = qty.toNum(); val a = amount.toNum()
+        val p = price.toNum().takeIf { it > 0.0 } ?: if (q > 0 && a > 0) Txn.unitPriceFromTotal(type, q, a, 0.0) else 0.0
+        Fees.forEquityTrade(type, q, p, parsedDate)
     }
     // Fill the Fees box in for the user. A stock or ETF BUY at Ally costs nothing, so this
     // normally puts a hard 0 there instead of leaving an empty box that invites a guess.
@@ -274,6 +278,9 @@ fun TxnEditorDialog(
                 }
                 if (isTrade || type == TxnType.DIVIDEND || isSplit) {
                     EditField("Symbol", symbol) { symbol = it.uppercase() }
+                } else if (type == TxnType.FEE) {
+                    // Saved with the row, so it has to be visible too (F7).
+                    EditField("Symbol (optional)", symbol) { symbol = it.uppercase() }
                 }
                 if (isSplit) {
                     // The ratio lives in `quantity` - see [TxnType.SPLIT]. No price, no

@@ -680,8 +680,11 @@ fun SettingsScreen(vm: PortfolioViewModel) {
         if (useCash) {
             // Each commit replays the whole ledger (CASH_OVERRIDE affects the totals), so it
             // waits for a pause in typing rather than running once per digit.
+            // Text that is not a number is not saved (F7): it used to count as $0 of cash.
+            val badCash = cash.isNotBlank() && Fmt.number(cash) == null
             DebouncedCommit(cash) { v ->
-                vm.setSetting(Keys.CASH_OVERRIDE, v.trim().replace(",", "").replace("$", ""))
+                if (v.isBlank()) vm.setSetting(Keys.CASH_OVERRIDE, "")
+                else Fmt.number(v)?.let { vm.setSetting(Keys.CASH_OVERRIDE, Fmt.exact(it)) }
             }
             OutlinedTextField(
                 value = cash,
@@ -689,6 +692,10 @@ fun SettingsScreen(vm: PortfolioViewModel) {
                     cash = it
                 },
                 label = { Text("Cash / buying power") },
+                isError = badCash,
+                supportingText = if (badCash) {
+                    { Text("Not a number. Still using ${Fmt.usd(vm.cashOverrideValue())}.") }
+                } else null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()

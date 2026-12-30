@@ -170,7 +170,8 @@ object Fees {
      * depend on the rates in force on the day and both have changed during 2026.
      */
     fun buyFeeLooksWrong(type: String, shares: Double, price: Double, recordedFee: Double): Boolean {
-        if (type != TxnType.BUY || recordedFee <= 0.005) return false
+        // With no price the schedule cannot be applied, so there is nothing to be sure about (F7).
+        if (type != TxnType.BUY || recordedFee <= 0.005 || price <= 0.0) return false
         return recordedFee > forEquityTrade(type, shares, price).total + 0.005
     }
 

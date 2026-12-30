@@ -287,19 +287,45 @@ object Fmt {
         }
     }
 
+    private val NUMBER = Regex("""(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?""")
+    private val UNIT_WORD = Regex("""(?i)^us(?=\$)|\s*\b(usd|shares|share|sh)\.?$""")
+
+    /**
+     * A number written by a person or a model, or null when the text is not one (2026-12-30, F7).
+     * Takes "$1,234.56", "-10", "(12.50)", "1e6" and "1234.56 USD". Anything else is NOT read as
+     * whatever digits happen to be in it: "1e6" used to become 16.
+     */
+    fun number(s: String): Double? {
+        var t = UNIT_WORD.replace(s.trim(), "").replace("$", "").replace(",", "").replace(" ", "")
+        var negative = false
+        if (t.length > 2 && t.startsWith("(") && t.endsWith(")")) { negative = true; t = t.substring(1, t.length - 1) }
+        if (t.startsWith("-") || t.startsWith("+")) { if (t[0] == '-') negative = true; t = t.substring(1) }
+        if (!NUMBER.matches(t)) return null
+        val v = t.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        return if (negative) -v else v
+    }
+
+    private val ISO_WITH_TIME = Regex("""^(\d{4}-\d{2}-\d{2})(?:T|\s+\d).*$""")
+    private val TIME_TAIL = Regex("""[,\s]+\d{1,2}:\d{2}.*$""")
+
     /**
      * Parse yyyy-MM-dd (or MM/dd/yyyy) into epoch millis at local NOON - not midnight: a
      * midday stamp keeps the date the same in any nearby time zone, and the ledger's
      * same-day replay order relies on it (A-Q3, doc corrected 2026-09-24).
+     *
+     * THE WHOLE TEXT HAS TO BE A DATE (F7), a clock time after it aside: `parse(text)` stops at
+     * the first thing it does not understand, so "2026-09-15xyz" and "2026-09-150" passed.
      */
     fun parseDate(s: String): Long? {
-        val t = s.trim()
+        val t = s.trim().let { x -> ISO_WITH_TIME.find(x)?.groupValues?.get(1) ?: TIME_TAIL.replace(x, "") }
         val patterns = listOf("yyyy-MM-dd", "MM/dd/yyyy", "M/d/yyyy", "MM/dd/yy", "MMM d, yyyy", "MMM d yyyy")
         for (p in patterns) {
             try {
                 val f = SimpleDateFormat(p, Locale.US)
                 f.isLenient = false
-                val d = f.parse(t) ?: continue
+                val pos = java.text.ParsePosition(0)
+                val d = f.parse(t, pos) ?: continue
+                if (pos.index != t.length) continue
                 val c = Calendar.getInstance()
                 c.time = d
                 // A `yyyy` pattern takes "26" LITERALLY - year 26 AD - so "09/15/26" matched
