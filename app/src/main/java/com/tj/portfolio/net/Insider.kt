@@ -459,7 +459,6 @@ object Insider {
         val allPagesAnswered = listings.all { it.answered }
         val refs = listings.flatMap { it.refs }.distinctBy { it.accession }
 
-        val known = refs.mapNotNull { cached[it.accession] }
         val notYetFetched = refs
             .filter { cached[it.accession] == null && it.accession !in skip }
             .sortedByDescending { it.filedAt }
@@ -558,9 +557,11 @@ object Insider {
         return out.sortedByDescending { it.filedAt }
     }
 
+    private val ACCESSION = Regex("accession-number=([0-9-]+)")
+
     /** `urn:tag:sec.gov,2008:accession-number=0001213900-26-100292` -> the number alone. */
     private fun accessionFromId(id: String): String =
-        Regex("accession-number=([0-9-]+)").find(id)?.groupValues?.get(1) ?: ""
+        ACCESSION.find(id)?.groupValues?.get(1) ?: ""
 
     /** The value of one attribute on a self-closing or ordinary opening tag. */
     private fun attr(entry: String, tagName: String, attrName: String): String {

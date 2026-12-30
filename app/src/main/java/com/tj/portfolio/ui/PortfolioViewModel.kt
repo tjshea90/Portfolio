@@ -966,8 +966,9 @@ internal fun intradayChartIsFinal(
         // and no session has opened since.
         com.tj.portfolio.data.ChartRange.D1 ->
             MC.phase(endMs) == open && sparkIsFinal(fetched, now)
+        // AND FROM THIS NIGHT (F18): Monday night's copy is not Tuesday night's.
         com.tj.portfolio.data.ChartRange.OVERNIGHT ->
-            phase == closed && MC.phase(fetched) == closed
+            phase == closed && MC.phase(fetched) == closed && sparkIsFinal(fetched, now)
         // 5D AND 1M ARE FINAL THE SAME WAY (2026-09-24b): fetched outside the session, no
         // session opened since, AND the newest candle belongs to the latest session as of that
         // fetch (no newer open fell between the two). A weekend used to re-download both on
@@ -5289,10 +5290,6 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun txnsFor(symbol: String): List<Txn> =
-        db.allTxns().filter { it.symbol == symbol.uppercase() }
-            .sortedWith(compareByDescending<Txn> { it.date }.thenByDescending { it.id })
-
     fun addWatch(symbol: String) {
         val s = symbol.trim().uppercase()
         if (s.isBlank()) return
@@ -6782,7 +6779,9 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
             // A RECENT FAILURE IS AN ANSWER TOO. Without this the detail screen re-requested
             // a chart that cannot be had on every quote tick, because a failed fetch leaves
             // no entry in `_charts` for the freshness test below to find. See [RetryClock].
-            if (chartRetry.blocked(key)) return null
+            // Except before this symbol's disk read (F18): after a memory release the copy
+            // on disk must still come back while the fetch is backing off.
+            if (chartRetry.blocked(key) && sym in chartDiskRead) return null
             if (sym in chartDiskRead) {
                 val cached = _charts.value[key]
                 if (cached != null && !cached.isEmpty &&
@@ -6858,6 +6857,7 @@ class PortfolioViewModel(app: Application) : AndroidViewModel(app) {
                 ) return@launch
 
                 // ---- 3. fetch
+                if (!force && chartRetry.blocked(key)) return@launch
                 val fresh = withContext(Dispatchers.IO) {
                     runCatching { com.tj.portfolio.net.ChartFeed.series(sym, range) }.getOrNull()
                 }
